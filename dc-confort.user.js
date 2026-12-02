@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.140.0
+// @version      0.142.0
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Rend l'écran de Dreadcast et son forum plus lisibles. Le Courrier, façon DDM V2, lit les messages auprès du jeu et envoie tes réponses, à ta demande seulement.
@@ -48,7 +48,7 @@
    Repères du jeu : DOM-JEU.md (relevés du 23 et du 24/10/2026). */
 (function () {
   "use strict";
-  var VERSION = "0.140.0";
+  var VERSION = "0.142.0";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -213,11 +213,14 @@
     // lieu. (A3, d'après Into the Breach) : deux notes qui montent, l'inverse de « zone » : une créature s'est rapprochée et
     // n'est plus qu'à 2 cases de t'avoir dans sa zone. Jamais en combat
     vue:       { nom: "Créature en vue", notes: [[740, 0, .12, "sine", .4], [740, .24, .18, "sine", .18]], delai: 6000, rang: 1 },
-    approche:  { nom: "Une créature approche", notes: [[294, 0, .12, "triangle", .5], [392, .13, .2, "triangle", .55]], delai: 8000, rang: 2 }
+    approche:  { nom: "Une créature approche", notes: [[294, 0, .12, "triangle", .5], [392, .13, .2, "triangle", .55]], delai: 8000, rang: 2 },
+    // Lot K2 (02/12/2026, Skwik accueilli) : un pépiement, deux notes brèves qui montent d'une quarte, douces : quelqu'un te
+    // cite dans Skwik. Jamais pour un j'aime ni pour un nouveau skwik
+    skwik:     { nom: "Skwik : on te cite", notes: [[1175, 0, .06, "sine", .55], [1568, .07, .1, "sine", .45]], delai: 4000, rang: 2 }
   };
   var DEFAUTS = {
     general: .6, actif: true, arrierePlan: { chat: true }, heuresCalmes: null,
-    volumes: { message: .8, mention: .9, chuchote: .7, chat: .35, vol: 1, combat: .9, munitions: .8, neuvopack: .6, fouille: .5, rappel: .7, notif: .4, lieu: .4, tour: .8, zone: .7, presse: .8, vue: .5, approche: .7 }
+    volumes: { message: .8, mention: .9, chuchote: .7, chat: .35, vol: 1, combat: .9, munitions: .8, neuvopack: .6, fouille: .5, rappel: .7, notif: .4, lieu: .4, tour: .8, zone: .7, presse: .8, vue: .5, approche: .7, skwik: .6 }
   };
   // Ambiance de lieu (REFONTE-2.md §14) : un fond continu à 10 % du volume général, fait sur place de bruit filtré et de sinus
   // graves. Une couche : ["bruit", filtre, fréquence Hz, Q, volume relatif], ["sinus", fréquence Hz, volume relatif] ou
@@ -1382,7 +1385,8 @@
   // Ce que la carte a montré, noté au fil du jeu, sans rien demander au serveur : un pion par nom, avec ses avatars, ses
   // identifiants, les lieux, l'obscurité, quand il a été vu ; l'espèce que tu lui as donnée (Alt + clic) ; les distances où il
   // t'a attaquée (au début d'un combat qu'il a engagé). Objet simple, rangé tel quel :
-  // { v: 1, e: { "<nom simplifié>": { nom, av: [], ids: [], lieux: [], vis, p, d, n, classe, agr, vue, m: [{ d, t }] } } }
+  // { v: 1, e: { "<nom simplifié>": { nom, av: [], ids: [], lieux: [], vis, p, d, n, classe, agr, vue, m: [{ d, t }], cp: { n, s }, nc, lc } } }
+  // (lot C lecture : cp = coups qu'il t'a portés et leur somme, nc = combats contre lui, lc = le dernier combat compté)
   var MAX_ENTREES = 300, MAX_MESURES = 20, VISITE_MS = 10 * 60000, RAFRAICHI_MS = 60000;
   function carnetNeuf() { return { v: 1, e: Object.create(null) }; }
   // Un carnet relu du stockage : seules les entrées bien formées sont gardées
@@ -1395,7 +1399,9 @@
       var classe = e.classe === "joueur" || CLASSABLES.indexOf(e.classe) >= 0 ? e.classe : null;
       c.e[k] = { nom: e.nom.slice(0, 40), av: liste(e.av, 3), ids: liste(e.ids, 5), lieux: liste(e.lieux, 5), vis: Number.isFinite(e.vis) ? e.vis : null,
         p: Number.isFinite(e.p) ? e.p : e.d, d: e.d, n: Number.isFinite(e.n) ? e.n : 1, classe: classe, agr: e.agr === true, vue: CREATURES[e.vue] ? e.vue : null,
-        m: Array.isArray(e.m) ? e.m.filter(function (x) { return x && Number.isFinite(x.d) && Number.isFinite(x.t) && x.d >= 0 && x.d < 40; }).slice(-MAX_MESURES) : [] };
+        m: Array.isArray(e.m) ? e.m.filter(function (x) { return x && Number.isFinite(x.d) && Number.isFinite(x.t) && x.d >= 0 && x.d < 40; }).slice(-MAX_MESURES) : [],
+        cp: e.cp && Number.isFinite(e.cp.n) && Number.isFinite(e.cp.s) && e.cp.n >= 0 && e.cp.s >= 0 ? { n: e.cp.n, s: e.cp.s } : { n: 0, s: 0 },
+        nc: Number.isFinite(e.nc) && e.nc >= 0 ? e.nc : 0, lc: typeof e.lc === "string" ? e.lc.slice(0, 40) : "" };
     });
     return c;
   }
@@ -1406,7 +1412,7 @@
     var k = cleCarnet(nom);
     if (!k) return null;
     if (!carnet.e[k]) {
-      carnet.e[k] = { nom: String(nom).trim().slice(0, 40), av: [], ids: [], lieux: [], vis: null, p: t, d: t, n: 1, classe: null, agr: false, vue: null, m: [] };
+      carnet.e[k] = { nom: String(nom).trim().slice(0, 40), av: [], ids: [], lieux: [], vis: null, p: t, d: t, n: 1, classe: null, agr: false, vue: null, m: [], cp: { n: 0, s: 0 }, nc: 0, lc: "" };
       elaguer(carnet);
     }
     return carnet.e[k];
@@ -1483,10 +1489,38 @@
       if (e.lieux.length) morceaux.push("lieux " + e.lieux.join(" | "));
       if (e.vis !== null) morceaux.push("visibilité " + e.vis);
       if (e.m.length) morceaux.push("a attaqué à " + e.m.map(function (x) { return x.d; }).join(", ") + " cases");
+      if (e.cp.n) morceaux.push("t'a frappée " + e.cp.n + " fois, " + Math.round(e.cp.s / e.cp.n) + " pts en moyenne");
+      if (e.nc) morceaux.push(e.nc + " combat" + (e.nc > 1 ? "s" : ""));
       morceaux.push("vu " + e.n + " fois, du " + date(e.p) + " au " + date(e.d));
       lignes.push("- " + morceaux.join(" · "));
     });
     return lignes.join("\n");
+  }
+
+  // ---------- Lot C lecture (02/12/2026) : ce qu'une créature t'a fait en combat (C9) ----------
+  // Seulement pour un pion déjà au carnet (vu en souterrain) : un coup qu'il t'a porté, un combat contre lui (compté une fois)
+  function coupRecu(carnet, nom, degats) {
+    var e = carnet && carnet.e[cleCarnet(nom)];
+    if (!e || e.classe === "joueur" || !Number.isFinite(degats) || degats < 0) return false;
+    e.cp.n++; e.cp.s += degats;
+    return true;
+  }
+  function combatContre(carnet, nom, cleCombat) {
+    var e = carnet && carnet.e[cleCarnet(nom)];
+    if (!e || e.classe === "joueur" || !cleCombat || e.lc === cleCombat) return false;
+    e.lc = String(cleCombat).slice(0, 40); e.nc++;
+    return true;
+  }
+  // Les lignes de sa fiche en combat : rien de ce que tu n'as pas observé toi-même ; [] s'il n'est pas au carnet
+  function ficheCombat(carnet, nom) {
+    var e = carnet && carnet.e[cleCarnet(nom)];
+    if (!e || e.classe === "joueur") return [];
+    var l = [];
+    if (e.m.length) l.push("a attaqué à " + e.m.map(function (x) { return x.d; }).slice(-5).join(", ") + " m");
+    if (e.cp.n) l.push("≈ " + Math.round(e.cp.s / e.cp.n) + " pts par coup sur toi (" + e.cp.n + " coup" + (e.cp.n > 1 ? "s" : "") + ")");
+    if (e.nc) l.push(e.nc + " combat" + (e.nc > 1 ? "s" : "") + " contre lui");
+    if (l.length) l.push("vu " + e.n + " fois");
+    return l;
   }
 
   // ---------- Lot A : anticiper (02/12/2026) ----------
@@ -1560,6 +1594,7 @@
   racine.DCC_ST = { CREATURES: CREATURES, CLASSABLES: CLASSABLES, MESURES_MIN: MESURES_MIN, reconnaitre: reconnaitre, fichierAvatar: fichierAvatar, distance: distance,
     zoneDe: zoneDe, cases: cases, chemins: chemins, situation: situation, fiche: fiche,
     carnetNeuf: carnetNeuf, carnetLu: relireCarnet, noter: noter, classer: classer, mesurer: mesurer, especeDe: especeDe, mesures: mesures, mesureDe: mesureDe, texteCarnet: texteCarnet,
+    coupRecu: coupRecu, combatContre: combatContre, ficheCombat: ficheCombat,
     limite: limite, marge: marge, suiviNeuf: suiviNeuf, suivre: suivre, suiviDe: suiviDe, texteEtat: texteEtat, APPROCHE_MARGE: APPROCHE_MARGE };
 })(window);
   /* souterrains:fin */
@@ -2012,6 +2047,74 @@
 
   // Ce qui fait d'une description de lieu un formulaire (gestion d'un cercle, d'un local…) : elle n'est alors jamais coupée
   var COMMANDES_LIEU = "textarea, input, select, button, .btnTxt, .btn, form, ul, ol, table";
+  // Lot K1 (02/12/2026) : Skwik accueilli, avec la Maquette et tant que sa forme est celle de la 0.22.0 (classe dcc-cede-skwik).
+  // Son rond est masqué : son bouton est au bandeau. Son panneau s'ouvre sous ce bouton (places en --dcc-skwik-x / -y, posées
+  // par majSkwik), ne se glisse plus, et prend les jetons : fond du menu, filet, accent seul pour l'état (nouveau = filet de
+  // 2 px à gauche, comme les non-lus du Courrier), texte de 12 px au moins. Rien de son fonctionnement n'est touché.
+  var SK = "html.dcc-maquette.dcc-cede-skwik";
+  var CSS_SKWIK = [
+    "#bandeau .dcc-skwik { display: none; }",
+    SK + " #bandeau .dcc-skwik { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 0 8px; min-height: 18px; border: 0; border-radius: 8px; cursor: default; vertical-align: middle;",
+    "  background: rgb(var(--dcc-filet-rvb) / .12); color: var(--dcc-t1); font: 600 11px/18px var(--dcc-chiffres); box-shadow: none; transition: background-color var(--dcc-d-court, .15s), box-shadow var(--dcc-d-court, .15s); }",
+    SK + " #bandeau .dcc-skwik.dcc-ouvert { background: rgb(var(--dcc-acc-rvb) / .18); color: var(--dcc-acc); }",
+    SK + " #bandeau .dcc-skwik.dcc-pause { opacity: .5; }",
+    SK + " #bandeau .dcc-skwik.dcc-appel { background: rgb(var(--dcc-acc-rvb) / .28); box-shadow: 0 0 0 2px rgb(var(--dcc-acc-rvb) / .5); }",
+    SK + " #bandeau .dcc-skwik svg.dcc-ico { width: 11px; height: 11px; margin: 0; vertical-align: -1px; stroke-width: 2.5; }",
+    SK + " #bandeau .dcc-skwik b { min-width: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 999px; background: var(--dcc-acc); color: var(--dcc-encre); font: 700 11px/16px var(--dcc-chiffres); text-align: center; font-variant-numeric: tabular-nums; }",
+    SK + " #bandeau .dcc-skwik b:empty { display: none; }",
+    // En scène : le bouton se fait discret, sans compte
+    "html.dcc-en-scene.dcc-maquette.dcc-cede-skwik #bandeau .dcc-skwik { opacity: .6; } html.dcc-en-scene.dcc-maquette.dcc-cede-skwik #bandeau .dcc-skwik b { display: none; }",
+    // Son propre bouton, rangé dans notre étiquette et transparent, la couvre entière : ton clic va à Skwik. Pas de display
+    // ici : sa pause passe par son display none, qui doit rester le sien
+    SK + " #bandeau .dcc-skwik { position: relative; }",
+    SK + " #bandeau .dcc-skwik:not(.dcc-ouvert):not(.dcc-pause):hover { background: rgb(var(--dcc-filet-rvb) / .22); }",
+    SK + " #bandeau .dcc-skwik #skw-btn { position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; min-width: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important;",
+    "  border: 0 !important; border-radius: 8px !important; background: transparent !important; box-shadow: none !important; transform: none !important; animation: none !important; opacity: 1 !important; cursor: pointer !important; z-index: 1 !important; }",
+    SK + " #skw-btn > * { visibility: hidden !important; }",
+    SK + " #skw-btn:focus-visible { outline: 2px solid var(--dcc-acc) !important; outline-offset: 1px; }",
+    SK + " #skw-panel { position: fixed !important; top: var(--dcc-skwik-y, 40px) !important; left: var(--dcc-skwik-x, 8px) !important; right: auto !important; bottom: auto !important;",
+    "  max-height: min(70vh, calc(100vh - var(--dcc-skwik-y, 40px) - 16px)) !important; width: 380px; box-sizing: border-box; overflow: hidden;",
+    "  background: var(--dcc-menu); color: var(--dcc-t1); border: 1px solid rgb(var(--dcc-filet-rvb) / .3); border-radius: 12px; box-shadow: 0 18px 44px #000c; font: 13px/1.45 'Segoe UI', system-ui, sans-serif; }",
+    SK + " #skw-panel :focus-visible { outline: 2px solid var(--dcc-acc); outline-offset: 1px; }",
+    SK + " #skw-head { cursor: default; align-items: center; padding: 6px 8px 6px 14px; color: var(--dcc-t1); border-bottom: 1px solid rgb(var(--dcc-filet-rvb) / .16); font: 600 14px 'Segoe UI', sans-serif; }",
+    SK + " #skw-tools { gap: 2px; }",
+    SK + " #skw-tools > span { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; color: var(--dcc-t2); font-size: 14px; }",
+    SK + " #skw-tools > span:hover { background: rgb(var(--dcc-filet-rvb) / .12); color: var(--dcc-t1); }",
+    SK + " #skw-settings, " + SK + " #skw-compose { padding: 10px 12px 8px; color: var(--dcc-t2); font-size: 12.5px; border-bottom: 1px solid rgb(var(--dcc-filet-rvb) / .16); }",
+    SK + " #skw-settings input, " + SK + " #skw-settings select, " + SK + " #skw-text, " + SK + " .skw-cform input, " + SK + " .skw-cform textarea {",
+    "  background: rgb(0 0 0 / .25); color: var(--dcc-t1); border: 1px solid rgb(var(--dcc-filet-rvb) / .28); border-radius: 8px; font: 13px/1.45 'Segoe UI', sans-serif; }",
+    SK + " #skw-text { height: 58px; padding: 8px 10px; }",
+    SK + " #skw-text:focus, " + SK + " .skw-cform input:focus, " + SK + " .skw-cform textarea:focus { outline: none; border-color: var(--dcc-acc); }",
+    SK + " #skw-text::placeholder, " + SK + " .skw-cform input::placeholder { color: var(--dcc-t2); }",
+    SK + " #skw-row { align-items: center; margin-top: 7px; color: var(--dcc-t2); font-size: 12px; font-variant-numeric: tabular-nums; }",
+    SK + " #skw-send { height: 28px; padding: 0 14px; border-radius: 8px; background: var(--dcc-acc); color: var(--dcc-encre); font: 600 12.5px 'Segoe UI', sans-serif; }",
+    SK + " #skw-quote, " + SK + " .skw-quote, " + SK + " .skw-filter { border-left: 0; border-radius: 8px; background: rgb(var(--dcc-filet-rvb) / .07); color: var(--dcc-t2); font-size: 12.5px; }",
+    SK + " .skw-filter { margin: 6px 14px; }",
+    SK + " #skw-suggest button { background: rgb(var(--dcc-filet-rvb) / .08); color: var(--dcc-t1); border: 1px solid rgb(var(--dcc-filet-rvb) / .28); border-radius: 999px; font-size: 12px; }",
+    SK + " .skw-addbtn, " + SK + " .skw-mediabtn { background: rgb(var(--dcc-filet-rvb) / .06); color: var(--dcc-t1); border: 1px solid rgb(var(--dcc-filet-rvb) / .28); border-radius: 8px; font: 12.5px 'Segoe UI', sans-serif; }",
+    SK + " .skw-addbtn:hover, " + SK + " .skw-mediabtn:hover { background: rgb(var(--dcc-filet-rvb) / .14); color: var(--dcc-t1); }",
+    SK + " #skw-status { padding: 4px 14px; color: var(--dcc-alerte); font-size: 12px; }",
+    SK + " #skw-player { background: rgb(0 0 0 / .25); border-bottom-color: rgb(var(--dcc-filet-rvb) / .16); }",
+    SK + " .skw-ptitle { color: var(--dcc-t2); font-size: 12px; }",
+    SK + " #skw-feed { padding: 2px 0 8px; scrollbar-width: thin; scrollbar-color: rgb(var(--dcc-filet-rvb) / .25) transparent; }",
+    SK + " .skw-card { gap: 10px; margin: 0; padding: 10px 14px 8px; background: none; border: 0; border-radius: 0; }",
+    SK + " .skw-card + .skw-card { border-top: 1px solid rgb(var(--dcc-filet-rvb) / .1); }",
+    SK + " .skw-card.skw-new, " + SK + " .skw-notif.skw-new { box-shadow: inset 2px 0 0 var(--dcc-acc); }",
+    SK + " .skw-card > img, " + SK + " .skw-avlink img, " + SK + " .skw-av { width: 32px; height: 32px; }",
+    SK + " .skw-av { font-size: 16px; background: rgb(var(--dcc-filet-rvb) / .14); color: var(--dcc-t1); }",
+    SK + " .skw-meta, " + SK + " .skw-cmeta { color: var(--dcc-t2); font-size: 12px; }",
+    SK + " .skw-meta b, " + SK + " .skw-quote b, " + SK + " .skw-com b { color: var(--dcc-t1); font-weight: 600; }",
+    SK + " .skw-meta b { font-size: 13.5px; }",
+    SK + " .skw-real, " + SK + " .skw-tag { color: var(--dcc-t2); font-size: 12px; }",
+    SK + " .skw-body { color: var(--dcc-t1); font-size: 13.5px; line-height: 1.45; }",
+    SK + " .skw-mention, " + SK + " .skw-link { color: var(--dcc-acc); }",
+    SK + " .skw-like, " + SK + " .skw-act { color: var(--dcc-t2); font-size: 12px; }",
+    SK + " .skw-like:hover, " + SK + " .skw-act:hover { color: var(--dcc-t1); }",
+    SK + " .skw-like.on { color: " + PRESENCE.proche + "; }",
+    SK + " .skw-com { border-left-color: rgb(var(--dcc-filet-rvb) / .16); color: var(--dcc-t2); font-size: 12.5px; }",
+    SK + " .skw-com.skw-new { border-left-color: var(--dcc-acc); }",
+    SK + " .skw-notif { margin: 0; padding: 9px 14px; background: none; border: 0; border-radius: 0; border-bottom: 1px solid rgb(var(--dcc-filet-rvb) / .08); color: var(--dcc-t1); }"
+  ];
   var CSS_PASSE = [
     // Zone 1, le bandeau : les données (heure, crédits, pilules, alertes) en clair ; les menus du jeu en retrait, sans
     // séparateurs ; la nouvelle du jour atténuée. Rien n'est déplacé : l'ordre se fait par la grille (order).
@@ -4177,6 +4280,12 @@
     "html.dcc-maquette #combat_turn_order .turn_rank:empty { display: none !important; }",
     "html.dcc-maquette #combat_turn_order .turn_unit[data-dcc-init]::after { content: 'Init ' attr(data-dcc-init); display: block; position: static; max-width: 44px; overflow: hidden; white-space: nowrap;",
     "  color: var(--dcc-t2); font: 600 11px/13px var(--dcc-chiffres); font-variant-numeric: tabular-nums; text-align: center; pointer-events: none; }",
+    // Lot C lecture (C5) : la santé en pour cent sous le portrait, avant l'initiative ; ambre sous la moitié, rouge sous le quart
+    "html.dcc-maquette #combat_turn_order .turn_unit[data-dcc-init]::after { order: 2; }",
+    "html.dcc-maquette #combat_turn_order .turn_unit[data-dcc-pv]::before { content: attr(data-dcc-pv) ' %'; order: 1; display: block; position: static; white-space: nowrap; pointer-events: none;",
+    "  color: var(--dcc-ok); font: 600 11px/13px var(--dcc-chiffres); font-variant-numeric: tabular-nums; text-align: center; }",
+    "html.dcc-maquette #combat_turn_order .turn_unit[data-dcc-pv-niv='basse']::before { color: rgb(var(--dcc-alerte-rvb)); }",
+    "html.dcc-maquette #combat_turn_order .turn_unit[data-dcc-pv-niv='critique']::before { color: var(--dcc-danger); }",
     // 3. La barre d'actions du combat : les touches de la console (v0.111.0), presque carrées, en panneau v3 ; une seule
     // touche « en cours » (fond actif, trait d'accent en bas), action_9 active « enclenchée » (un voyant), les indisponibles en
     // retrait, les cases vides effacées. Chaque action reconnue par son icône prend son picto au trait (majMenuCombat).
@@ -4224,6 +4333,9 @@
     "  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dcc-t2) !important; font: 600 11px/16px var(--dcc-chiffres) !important; letter-spacing: .12em; text-transform: uppercase; }",
     ZONE_COMBAT + " #combat_zone_affichage_desc { left: " + ZC.marge + "px !important; width: " + ZC.scene + "px !important; }",
     ZONE_COMBAT + " #combat_zone_informations_desc { left: " + ZC.histoX + "px !important; width: " + ZC.histoL + "px !important; }",
+    // Lot C lecture (C3, C4) : le dernier tour lu prend la place du titre « Historique » (le détail au survol)
+    ZONE_COMBAT + " #combat_zone_informations_desc[data-dcc-resume] { font-size: 0 !important; letter-spacing: 0 !important; pointer-events: auto; }",
+    ZONE_COMBAT + " #combat_zone_informations_desc[data-dcc-resume]::after { content: attr(data-dcc-resume); font: 600 11px/16px var(--dcc-chiffres); letter-spacing: .02em; text-transform: none; color: var(--dcc-t1); font-variant-numeric: tabular-nums; }",
     ZONE_COMBAT + " #combat_zone_affichage_desc span { text-transform: none; letter-spacing: .02em; color: var(--dcc-t1); font: 600 12px/16px var(--dcc-police-nom); }",
     // 4. La scène « Action de X » : les deux portraits et le chiffre ; entre eux, un trait fin à l'accent (sa pointe en
     // bout) et le picto au trait de l'action au milieu. La flèche blanche (.fleche) et l'éclat rouge (.action1, .action2)
@@ -4773,7 +4885,7 @@
     // Icônes dans les boutons : le trait prend la couleur du texte
     "svg.dcc-ico { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }",
     "#bandeau .dcc-cloche svg.dcc-ico { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; stroke-width: 2.5; }"
-  ]).concat(CSS_PUPITRE).concat(CSS_PASSE).concat([kitCss("page")]).concat(CSS_KIT_COMPOSANTS).concat(CSS_V3).concat(CSS_CARTE).concat(CSS_COURRIER).join("\n");
+  ]).concat(CSS_PUPITRE).concat(CSS_PASSE).concat([kitCss("page")]).concat(CSS_KIT_COMPOSANTS).concat(CSS_V3).concat(CSS_CARTE).concat(CSS_COURRIER).concat(CSS_SKWIK).join("\n");
   var feuille = document.createElement("style");
   feuille.id = "dcc-styles";
   feuille.textContent = CSS;
@@ -10161,7 +10273,7 @@
   function notifDeVol(type, titre) {
     return /(^|-)(vol|vole|volee|voles|volees|derobe|derobee|subtilise)(-|$)/.test(type || "") || /(^|[^a-zà-ÿ])(vol(é|ée|és|ées)?([^a-zà-ÿ]|$)|dérob|subtilis)/i.test(titre || "");
   }
-  function categorieNotif(type) { return /^alerte-/.test(type) ? "alerte" : /^objet-vendu/.test(type) ? "objet-vendu" : type || "autre"; }
+  function categorieNotif(type) { return /^alerte-/.test(type) ? "alerte" : /^objet-vendu/.test(type) ? "objet-vendu" : /^skwik-/.test(type) ? "skwik" : type || "autre"; }
   var nonVues = 0, filtreNotifs = "";
   var magNotifs = magasin("notifications"), RANGER_MS = 20000, vuesNotifs = Object.create(null), vuesCles = Object.create(null), quantites = new WeakMap(), minuteurs = new WeakMap(), premieresNotifs = true;
   function notifValide(h) { return h && Number.isFinite(h.t) && Date.now() - h.t < SEPT_JOURS && typeof h.id === "string" && typeof h.titre === "string" && typeof h.texte === "string"; }
@@ -10308,6 +10420,136 @@
     cloche.setAttribute("aria-label", nonVues + " notification" + (nonVues > 1 ? "s" : "") + " non lue" + (nonVues > 1 ? "s" : "") + ", voir les notifications récentes");
     cloche.classList.toggle("dcc-on", nonVues > 0 || notifsAffichees());
   }
+  // ---------- Skwik accueilli (lots K1 + K2, 02/12/2026, PROPOSITIONS-SKWIK-2026-12-02.md) ----------
+  // Skwik (Greasy Fork 595037) reste un script à part : il lit et écrit lui-même son sujet du forum. DC Confort ne fait
+  // aucune requête pour lui et ne clique jamais à ta place : il lit ce que Skwik affiche (son bouton, sa pastille,
+  // l'infobulle de son bouton). Avec la Maquette : « Skwik » au bandeau, à côté de la cloche, à la place de son rond (ton
+  // choix du 02/12). Ce que tu cliques là est SON bouton, posé, transparent, sur notre étiquette (qui dit l'état, le
+  // compte et la pause) : c'est toi qui l'ouvres, pas DC Confort. Son panneau s'ouvre sous ce bouton, habillé aux jetons ;
+  // ses mentions et ses réponses entrent dans la cloche ; le son « skwik » pour une mention seulement (ses « réponse ou ❤ »
+  // mêlent les j'aime, qui restent muets). S'il change de forme (un repère manque), rien de tout cela.
+  var skwikBouton = null, skwikCompte = null, skwikObsBtn = null, skwikObsPan = null, skwikSuivi = null, skwikVu = null, skwikEcoute = false, skwikEtaitOuvert = false;
+  function skwikRepere() {
+    var btn = document.getElementById("skw-btn"), pan = document.getElementById("skw-panel");
+    return btn && pan ? { btn: btn, pan: pan } : null;
+  }
+  // La forme relevée sur la 0.22.0 : son bouton et sa pastille, son panneau, son en-tête et ses outils, son fil
+  function skwikEnForme() {
+    var r = skwikRepere();
+    return !!(r && r.btn.querySelector("#skw-badge") && r.pan.querySelector("#skw-head") && r.pan.querySelector("#skw-tools") && r.pan.querySelector("#skw-feed"));
+  }
+  function skwikAccueilli() { return racine.classList.contains("dcc-maquette") && racine.classList.contains("dcc-cede-skwik") && !!skwikRepere(); }
+  function skwikOuvert(r) { return !!(r && r.pan.getClientRects().length); }
+  // Skwik se met en pause (plongée, cryo, mort) en masquant son bouton : il lui pose display none
+  function skwikEnPause(r) { return !!(r && r.btn.style.display === "none"); }
+  function raisonPauseSkwik() { var e = etatPerso(); return e === "plongee" ? "plongée" : e === "cryo" ? "cryogénisation" : e === "mort" ? "personnage mort" : "le jeu l'a mis en pause"; }
+  // Ce que dit Skwik : sa pastille (le total) et l'infobulle de son bouton (« N nouveau(x) skwik(s) · N réponse(s) ou ❤
+  // sur tes skwiks · N mention(s) »). Pastille masquée : rien de neuf
+  function compteSkwik(titre, pastille, visible) {
+    var vide = { total: 0, nouveaux: 0, reponses: 0, mentions: 0 };
+    if (!visible) return vide;
+    var n = function (re) { var m = re.exec(titre || ""); return m ? Math.min(999, parseInt(m[1], 10)) : 0; };
+    var c = { nouveaux: n(/(\d+)\s*nouveau/i), reponses: n(/(\d+)\s*r[ée]ponse/i), mentions: n(/(\d+)\s*mention/i) };
+    c.total = Math.max(Math.min(999, parseInt(pastille, 10) || 0), c.nouveaux + c.reponses + c.mentions);
+    return c;
+  }
+  function lireCompteSkwik(r) {
+    var p = r.btn.querySelector("#skw-badge");
+    return compteSkwik(r.btn.getAttribute("title"), p ? p.textContent : "", !!p && getComputedStyle(p).display !== "none" && /\d/.test(p.textContent));
+  }
+  // Son panneau sous notre étiquette, calé dans l'écran (il ne se perd plus hors de la fenêtre). Les places sont des
+  // variables sur html, posées seulement quand elles changent
+  function placerSkwik() {
+    if (!skwikBouton || !skwikBouton.isConnected || !skwikBouton.getClientRects().length) return;
+    var b = skwikBouton.getBoundingClientRect(), v = {
+      "--dcc-skwik-y": Math.round(b.bottom + 6) + "px", "--dcc-skwik-x": Math.round(Math.max(8, Math.min(window.innerWidth - 388, b.right - 380))) + "px" };
+    Object.keys(v).forEach(function (n) { if (racine.style.getPropertyValue(n) !== v[n]) racine.style.setProperty(n, v[n]); });
+  }
+  function ajouterNotifSkwik(type, titre, texte) {
+    historique.unshift({ id: "skwik:" + type + ":" + Date.now(), t: Date.now(), type: type, titre: titre, texte: texte });
+    ecrireNotifs();
+    nonVues++;
+    majCloche();
+    majSectionNotifs();
+    if (notifsAffichees()) remplirNotifs();
+  }
+  function majSkwik() {
+    var r = skwikRepere();
+    // Ses changements (pastille, infobulle, pause, panneau ouvert ou fermé) suivis de près, sans attendre la détection
+    if (r && skwikSuivi !== r.btn) {
+      if (skwikObsBtn) skwikObsBtn.disconnect();
+      if (skwikObsPan) skwikObsPan.disconnect();
+      skwikSuivi = r.btn;
+      var relire = function () { etape("skwik", majSkwik); };
+      skwikObsBtn = new MutationObserver(relire);
+      skwikObsBtn.observe(r.btn, { attributes: true, attributeFilter: ["title", "style"], childList: true, subtree: true, characterData: true });
+      skwikObsPan = new MutationObserver(relire);
+      skwikObsPan.observe(r.pan, { attributes: true, attributeFilter: ["style"] });
+    }
+    if (!skwikAccueilli()) {
+      // Plus accueilli (jeu d'origine, ou Skwik a changé de forme) : son bouton retourne à sa place, dans la page
+      if (r && skwikBouton && skwikBouton.contains(r.btn)) document.body.appendChild(r.btn);
+      skwikVu = null; skwikEtaitOuvert = false; return;
+    }
+    // L'étiquette au bandeau, après la cloche. Elle n'est qu'une image (aria-hidden) : le bouton est celui de Skwik, rangé
+    // dedans et transparent ; il suit le bandeau sans calcul. Son clic (ou, en pause, celui de l'étiquette) ne remonte pas
+    // au menu « Paramètres » du jeu
+    var p = document.querySelector("#bandeau li.parametres");
+    if (p && (!skwikBouton || !skwikBouton.isConnected)) {
+      skwikBouton = el("span", "dcc-skwik");
+      skwikBouton.setAttribute("aria-hidden", "true");
+      var ico = icone(ICONES.bulles); ico.setAttribute("class", "dcc-ico");
+      skwikCompte = el("b");
+      skwikBouton.append(ico, el("span", null, "Skwik"), skwikCompte);
+      skwikBouton.addEventListener("click", function (e) { e.stopPropagation(); });
+      p.appendChild(skwikBouton);
+    } else if (p && cloche && cloche.parentNode === p && skwikBouton.previousElementSibling !== cloche) p.insertBefore(skwikBouton, cloche.nextSibling);
+    if (!skwikBouton) return;
+    if (r.btn.parentNode !== skwikBouton) skwikBouton.appendChild(r.btn);
+    var ouvert = skwikOuvert(r), pause = skwikEnPause(r), c = lireCompteSkwik(r);
+    if (ouvert) placerSkwik();
+    if (ouvert && !skwikEtaitOuvert) animer(r.pan, [{ opacity: 0, translate: "0 -6px", offset: 0 }], MV.court);
+    skwikEtaitOuvert = ouvert;
+    // Ce qui est arrivé depuis la dernière lecture : une mention sonne et entre dans la cloche ; une réponse ou un j'aime y
+    // entre sans son ; un nouveau skwik d'un autre ne fait que le compte du bouton. La première lecture ne dit rien
+    if (skwikVu) {
+      var muet = modesCats.skwik === "muette";
+      if (c.mentions > skwikVu.mentions) {
+        var dm = c.mentions - skwikVu.mentions;
+        ajouterNotifSkwik("skwik-mention", "Skwik : " + dm + (dm > 1 ? " mentions" : " mention"), "On te cite. Ouvre Skwik pour lire.");
+        if (sons && !muet) sons.jouer("skwik");
+      }
+      if (c.reponses > skwikVu.reponses) {
+        var dr = c.reponses - skwikVu.reponses;
+        ajouterNotifSkwik("skwik-reponse", "Skwik : " + dr + (dr > 1 ? " réponses ou j'aime" : " réponse ou j'aime"), "Sur tes skwiks ou tes commentaires.");
+      }
+    }
+    skwikVu = c;
+    var nb = !ouvert && !pause && c.total ? String(c.total) : "";
+    if (skwikCompte.textContent !== nb) skwikCompte.textContent = nb;
+    var etiquette = pause ? "Skwik en pause : " + raisonPauseSkwik() + ". Il revient ensuite, avec ce qui est arrivé entre-temps." : "";
+    if (skwikBouton.title !== etiquette) skwikBouton.title = etiquette;
+    skwikBouton.classList.toggle("dcc-ouvert", ouvert);
+    skwikBouton.classList.toggle("dcc-pause", pause);
+    if (!skwikEcoute) {
+      skwikEcoute = true;
+      window.addEventListener("resize", function () { var q = skwikRepere(); if (skwikAccueilli() && skwikOuvert(q)) placerSkwik(); });
+    }
+  }
+  // Une ligne Skwik de la cloche : la liste se ferme, le focus va au bouton de Skwik (s'il en est un vrai : un <button>
+  // prend Entrée) et l'étiquette s'allume un instant.
+  // Ouvrir reste ton geste (Entrée ou un clic) : DC Confort ne clique pas pour toi
+  function montrerSkwik() {
+    var r = skwikRepere();
+    if (!r || !skwikBouton || skwikEnPause(r)) return;
+    if (!skwikOuvert(r)) r.btn.focus();
+    skwikBouton.classList.remove("dcc-appel");
+    void skwikBouton.offsetWidth;
+    skwikBouton.classList.add("dcc-appel");
+    setTimeout(function () { if (skwikBouton) skwikBouton.classList.remove("dcc-appel"); }, 1600);
+  }
+  // Pour les tests (tests/test-skwik.js)
+  window.DCC_SKWIK = { compte: compteSkwik, enForme: skwikEnForme, accueilli: skwikAccueilli };
   // La liste de la cloche : les vingt dernières, la plus récente en haut (pastille de la couleur du type, titre, heure,
   // texte) ; les réglages des notifications restent dans le panneau, par le lien du pied. Échap, « Fermer » ou un clic
   // ailleurs la ferment.
@@ -10328,6 +10570,7 @@
     "li time { color: var(--dcc-ardoise-10); font: 12px Bahnschrift, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; }",
     "li em { grid-column: 2 / span 2; font-style: normal; color: var(--dcc-ardoise-10); }",
     "li.vide { display: block; padding: 16px 12px; color: var(--dcc-ardoise-10); }",
+    "li.skwik { cursor: pointer; } li.skwik:hover { background: rgb(var(--dcc-acc-rvb) / .1); } li.skwik:focus-visible { outline: 2px solid var(--dcc-acc); outline-offset: -2px; }",
     ".pied { padding: 4px 6px; border-top: 1px solid rgb(var(--dcc-filet-rvb) / .16); text-align: right; }"
   ].join("\n");
   // Lot 107 : aucune notification, le dessin d'une cloche au-dessus de la phrase (dans la Maquette seulement : les valeurs
@@ -10385,6 +10628,13 @@
       pastille.style.setProperty("--c", ic[2]);
       li.append(pastille, el("b", null, h.titre || h.type), el("time", null, (d.toDateString() === auj ? "" : deux(d.getDate()) + "/" + deux(d.getMonth() + 1) + " ") + deux(d.getHours()) + ":" + deux(d.getMinutes())));
       if (h.texte) li.appendChild(el("em", null, h.texte));
+      // Lot K2 : une notification de Skwik montre son bouton au bandeau (au clic, ou Entrée)
+      if (categorieNotif(h.type) === "skwik" && skwikAccueilli()) {
+        li.className = "skwik"; li.tabIndex = 0; li.setAttribute("role", "button"); li.title = "Montrer Skwik au bandeau";
+        var aller = function () { ouvrirNotifs(false); montrerSkwik(); };
+        li.addEventListener("click", aller);
+        li.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aller(); } });
+      }
       listeNotifs.appendChild(li);
     });
   }
@@ -10412,7 +10662,7 @@
     if (!historique.length) { det.appendChild(el("p", "vide dcc-vide-tout", "Aucune pour l'instant.")); return det; }
     // Par catégorie : ton choix d'affichage, et un filtre de l'historique
     var cats = [], libelles = Object.create(null);
-    historique.forEach(function (h) { var c = categorieNotif(h.type); if (!libelles[c]) { libelles[c] = c === "alerte" ? "Alertes" : c === "objet-vendu" ? "Objets vendus" : h.titre || c; cats.push(c); } });
+    historique.forEach(function (h) { var c = categorieNotif(h.type); if (!libelles[c]) { libelles[c] = c === "alerte" ? "Alertes" : c === "objet-vendu" ? "Objets vendus" : c === "skwik" ? "Skwik" : h.titre || c; cats.push(c); } });
     var tCats = el("ul", "cats");
     cats.slice(0, 20).forEach(function (c) {
       var li = el("li"), choix = k(el("select"), "s");
@@ -11808,7 +12058,13 @@
       laisse: "le minuteur sur la ligne d'action et son journal (Alt+J)", reprend: "le son du résultat et tes fouilles dans le panneau" },
     { cle: "dcxtheme", nom: "[DCX] Dreadcast Theme", trace: "style#dcx-theme, #dcx-panel-host, #dcx-menu-option",
       laisse: "les couleurs du jeu et du forum, et le rangement des sacs (il décale le jeu pour leur faire de la place)",
-      reprend: "ses propres couleurs (jetons) ; avec l'agencement Maquette, deux mises en page se superposent : en garder une seule" }
+      reprend: "ses propres couleurs (jetons) ; avec l'agencement Maquette, deux mises en page se superposent : en garder une seule" },
+    // Lots K1 + K2 (02/12/2026, PROPOSITIONS-SKWIK-2026-12-02.md) : Skwik est accueilli, pas remplacé. Il garde son réseau
+    // (il lit et écrit lui-même son sujet du forum) ; DC Confort lui donne sa place au bandeau, ses couleurs et ses signaux,
+    // tant que sa forme est celle relevée le 02/12 (0.22.0). Sinon il reste tel quel
+    { cle: "skwik", nom: "Skwik", trace: "#skw-btn, #skw-panel", cede: function () { return skwikEnForme(); },
+      laisse: "son réseau : il lit et écrit lui-même son sujet du forum, DC Confort n'y fait aucune requête ; avec la Maquette, son bouton passe au bandeau, son panneau prend tes couleurs, et ses mentions entrent dans la cloche",
+      sansCeder: "a changé de forme : DC Confort le laisse tel quel, sans bouton au bandeau ni habillage" }
   ];
   function reglagesDcxMsg() {
     try { var r = JSON.parse(localStorage.getItem("dcx.msg.settings") || "{}"); return r && typeof r === "object" ? r : {}; } catch (e) { return {}; }
@@ -14136,6 +14392,17 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.142.0", "Skwik accueilli (lots K1 + K2)", [
+      ["142-bouton", "Skwik : avec la Maquette, son rond en bas à gauche a disparu ; « Skwik » est au bandeau, à côté de la cloche, avec le nombre de nouveautés quand son panneau est fermé ; le survol l'éclaire"],
+      ["142-panneau", "Skwik : un clic sur « Skwik » au bandeau ouvre son panneau juste dessous, aux couleurs de DC Confort (plus de cyan) ; il ne se glisse plus et ne sort jamais de l'écran ; un 2e clic le ferme"],
+      ["142-suivre", "Skwik : quand le bandeau bouge (crédits, soif qui s'allongent, fenêtre redimensionnée), le clic tombe toujours sur « Skwik »"],
+      ["142-cloche", "Skwik : quand quelqu'un te cite, « Skwik : 1 mention » entre dans la cloche avec un pépiement doux ; un clic sur la ligne ferme la cloche et allume « Skwik » au bandeau (Entrée l'ouvre) ; un j'aime ou une réponse y entre sans son"],
+      ["142-pause", "Skwik : en plongée (ou mort, en cuve), le bouton reste au bandeau, grisé, et dit pourquoi au survol ; un clic dessus n'ouvre pas le menu Paramètres"]]],
+    ["0.141.0", "Combat : lecture (lot C lecture)", [
+      ["141-resume", "Combat : au-dessus de l'historique, à la place de son titre, « Tour 4 · donné 32 · reçu 18 » pour le dernier tour lu, toi seule comptée ; le détail au survol"],
+      ["141-tenir", "Combat : dès que tu as reçu des coups, « · ≈ 3 tours à tenir » s'ajoute (ta santé divisée par les points reçus par tour en moyenne) ; à comparer à ce qui se passe vraiment"],
+      ["141-sante", "Combat : dans « Tour suivant », la santé de chacun en pour cent sous son portrait (ambre sous la moitié, rouge sous le quart), au-dessus de son initiative"],
+      ["141-carnet", "Combat en souterrain : au survol d'un adversaire déjà vu dans la fenêtre des équipes, « Ton carnet : a attaqué à 8 m · ≈ 12 pts par coup sur toi (9 coups) · 3 combats contre lui · vu 5 fois »"]]],
     ["0.140.0", "Souterrains : anticiper (lot A)", [
       ["140-vue", "Souterrains : une créature qui paraît pour la première fois dans une salle s'annonce au pied de la carte (« Rat en vue, 11 m ») avec un ping doux ; une seule fois par créature et par salle, rien en combat ni pour un « ? »"],
       ["140-marge", "Souterrains : sous ta croix, « marge N m » avant la zone la plus proche (vert d'eau, ambre à 1 ou moins, rouge « dans une zone ») ; dans un lieu sombre (lumière 3/5 ou moins), « · réduite » et une case de moins"],
@@ -14505,6 +14772,10 @@
     Array.prototype.forEach.call(document.querySelectorAll("#combat_turn_order .turn_unit"), function (t) {
       var im = t.querySelector("img.turn_avatar"), m = im && (im.getAttribute("title") || "").match(/\(Init:\s*(-?\d{1,4})\)/), v = m ? m[1] : "";
       if ((t.getAttribute("data-dcc-init") || "") !== v) { if (v) t.setAttribute("data-dcc-init", v); else t.removeAttribute("data-dcc-init"); }
+      // Lot C lecture (C5) : la santé de chacun en pour cent, lue dans la fenêtre du combat (comme le fil sous les pions)
+      var pv = /^turn_perso_\d+$/.test(t.id) ? pvCombattant([t.id.slice(11)]) : null, p = pv === null ? "" : String(pv), niv = pv === null ? "" : pv < 25 ? "critique" : pv < 50 ? "basse" : "";
+      if ((t.getAttribute("data-dcc-pv") || "") !== p) { if (p) t.setAttribute("data-dcc-pv", p); else t.removeAttribute("data-dcc-pv"); }
+      if ((t.getAttribute("data-dcc-pv-niv") || "") !== niv) { if (niv) t.setAttribute("data-dcc-pv-niv", niv); else t.removeAttribute("data-dcc-pv-niv"); }
     });
     var u = document.querySelector("#combat_turn_order .turn_order_list > .turn_unit"), id = u ? u.id : "";
     if (id === dernierTour) return;
@@ -14634,7 +14905,13 @@
         if (brut) { lien.appendChild(el("span", "dcc-coup dcc-coup-brut", brut)); entree.classList.add("dcc-lu"); }
         return;
       }
-      if (!coupsLus[entree.id]) { coupsLus[entree.id] = c; nouveaux = true; }
+      if (!coupsLus[entree.id]) {
+        // Lot C lecture : le tour de chaque coup (.num_tour du jeu) ; un coup qu'une créature du carnet t'a porté y est noté
+        var nt = entree.querySelector(":scope > .num_tour"), tour = nt ? parseInt(nt.textContent, 10) : NaN;
+        c.tour = Number.isFinite(tour) ? tour : null;
+        coupsLus[entree.id] = c; nouveaux = true;
+        if (carnetST && window.DCC_ST && c.touche && c.de && egal(c.touche, moi()) && window.DCC_ST.coupRecu(carnetST, c.de, c.degats)) carnetChange();
+      }
       var l = ligneCoup(c);
       if (c.type !== "garde" && egal(c.de, moi())) l.classList.add("dcc-coup-moi");
       else if (c.touche && egal(c.touche, moi())) l.classList.add("dcc-coup-recu");
@@ -14642,7 +14919,47 @@
       entree.classList.add("dcc-lu");
     });
     majCamps();
+    // Lot C lecture (C9) : chaque adversaire du carnet compte ce combat, une fois (avant son bilan, qui le dit)
+    if (carnetST && window.DCC_ST && cleCombat) {
+      var compte = false;
+      Array.prototype.forEach.call(document.querySelectorAll("#db_combat #combat_autre_equipe .combat_actions > strong"), function (st) { if (window.DCC_ST.combatContre(carnetST, st.textContent.replace(/\s+/g, " ").trim(), cleCombat)) compte = true; });
+      if (compte) { carnetChange(); nouveaux = true; }
+    }
     if (nouveaux) majBilan();
+    majResumeTour();
+  }
+  // Lot C lecture (C3 d'après Details! et Slay the Spire, C4) : au-dessus de l'historique, à la place de son titre, le dernier
+  // tour lu : « Tour 4 · donné 32 · reçu 18 · ≈ 3 tours à tenir ». La tenue est une moyenne : tes points de santé divisés
+  // par les points reçus par tour depuis le début du combat (tours sans coup compris), écrite « ≈ » ; rien tant que tu n'as
+  // rien reçu. Le détail au survol. Le titre du jeu revient quand rien n'est lu
+  function resumeTour(coups, nomMoi, sante) {
+    var tours = Object.create(null), dernier = null, min = null;
+    coups.forEach(function (c) {
+      if (c.tour === null || c.tour === undefined) return;
+      var t = tours[c.tour] || (tours[c.tour] = { donne: 0, recu: 0 });
+      if (c.touche && egal(c.de, nomMoi)) t.donne += c.degats;
+      if (c.touche && egal(c.touche, nomMoi)) t.recu += c.degats;
+      if (dernier === null || c.tour > dernier) dernier = c.tour;
+      if (min === null || c.tour < min) min = c.tour;
+    });
+    if (dernier === null) return null;
+    var total = 0;
+    Object.keys(tours).forEach(function (k) { total += tours[k].recu; });
+    var n = dernier - min + 1, moyenne = total / n, d = tours[dernier];
+    var tenir = moyenne > 0 && sante ? Math.floor(sante / moyenne) : null;
+    return { tour: dernier, donne: d.donne, recu: d.recu, moyenne: Math.round(moyenne), tenir: tenir, tours: n };
+  }
+  function majResumeTour() {
+    var t = document.querySelector("#main_fight #combat_zone_informations_desc");
+    if (!t) return;
+    var sv = valeurCombat("sante"), r = resumeTour(Object.keys(coupsLus).map(function (k) { return coupsLus[k]; }), moi(), sv ? sv[0] : null);
+    var txt = r ? "Tour " + r.tour + " · donné " + r.donne + " · reçu " + r.recu + (r.tenir !== null ? " · ≈ " + (r.tenir > 20 ? "20+" : r.tenir) + " tour" + (r.tenir > 1 ? "s" : "") + " à tenir" : "") : "";
+    if ((t.getAttribute("data-dcc-resume") || "") === txt) return;
+    if (txt) {
+      t.setAttribute("data-dcc-resume", txt);
+      t.title = "Tour " + r.tour + " : " + r.donne + " pts donnés, " + r.recu + " pts reçus" + (r.moyenne ? " · en moyenne " + r.moyenne + " pts reçus par tour sur " + r.tours + " tour" + (r.tours > 1 ? "s" : "") : "")
+        + (r.tenir !== null ? " · à ce rythme, ta santé tient environ " + r.tenir + " tour" + (r.tenir > 1 ? "s" : "") + " (une moyenne, pas une prévision)" : "");
+    } else { t.removeAttribute("data-dcc-resume"); t.removeAttribute("title"); }
   }
   // Dans la bulle que le jeu montre au survol d'un combattant (#db_combat) : ses coups, ses armes, ce qu'il a reçu et ses
   // soins, d'après le journal
@@ -14786,6 +15103,9 @@
       if (armes.length) lignes.push("Armes : " + armes.map(function (a) { return a + " " + b.armes[a] + " pts"; }).join(", "));
       var init = inits[cleNom(bulle.querySelector(":scope > strong").textContent)];
       if (init !== undefined) lignes.push("Initiative : " + init);
+      // Lot C lecture (C9, d'après Opponent Information de RuneLite) : ce que ton carnet sait d'un adversaire vu en souterrain
+      var carnetLignes = adv && carnetST && window.DCC_ST ? window.DCC_ST.ficheCombat(carnetST, nomJ) : [];
+      if (carnetLignes.length) lignes.push("Ton carnet : " + carnetLignes.join(" · "));
       var part = Math.round(b.degats / plusHaut * 100), sig = lignes.join("|") + "|" + part + "|" + adv;
       var d = bulle.querySelector(":scope > .dcc-bilan");
       if (d && d.getAttribute("data-sig") === sig) return;
@@ -14881,7 +15201,7 @@
       detectionPrevue = null;
       // Chacune à part : une erreur n'arrête pas les suivantes (lot 101, G3)
       [["scripts", detecterScripts], ["coin du deck", reserverCoinDeck], ["menu", placerMenu], ["compteur", brancherCompteur], ["modèles du chat", brancherModelesChat],
-        ["défilement", suivreDefilement], ["avatars", recolterAvatars], ["historique", brancherHistorique], ["reduites", majReduites], ["état du personnage", verifierEtatPerso]].forEach(function (x) { etape(x[0], x[1]); });
+        ["défilement", suivreDefilement], ["avatars", recolterAvatars], ["historique", brancherHistorique], ["reduites", majReduites], ["état du personnage", verifierEtatPerso], ["skwik", majSkwik]].forEach(function (x) { etape(x[0], x[1]); });
     }, 500);
   });
   // Ce que le jeu réécrit sans cesse et qui ne concerne ni la détection ni la Maquette : le chat, l'aperçu, l'action en cours
