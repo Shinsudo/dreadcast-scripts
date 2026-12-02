@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.138.0
+// @version      0.139.0
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Rend l'écran de Dreadcast et son forum plus lisibles. Le Courrier, façon DDM V2, lit les messages auprès du jeu et envoie tes réponses, à ta demande seulement.
@@ -48,7 +48,7 @@
    Repères du jeu : DOM-JEU.md (relevés du 23 et du 24/10/2026). */
 (function () {
   "use strict";
-  var VERSION = "0.138.0";
+  var VERSION = "0.139.0";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -205,11 +205,14 @@
     tour:      { nom: "Nouveau tour de combat", notes: [[1109, 0, .07, "triangle", .6], [1480, .08, .12, "triangle", .5]], delai: 3000, combat: true, rang: 2 },
     // Lot S+Z (Z2, d'après GTFO) : deux notes graves qui descendent, une quarte, douces : tu viens d'entrer dans la zone d'une
     // créature à l'arrêt, en souterrain. Une fois par entrée, jamais en combat
-    zone:      { nom: "Entrée dans la zone d'une créature", notes: [[392, 0, .14, "triangle", .55], [294, .13, .24, "triangle", .5]], delai: 8000, rang: 2 }
+    zone:      { nom: "Entrée dans la zone d'une créature", notes: [[392, 0, .14, "triangle", .55], [294, .13, .24, "triangle", .5]], delai: 8000, rang: 2 },
+    // Lot C (C1, d'après les minuteurs de tour des jeux tactiques) : un tic-tac d'horloge, deux coups secs et doux : il reste
+    // 5 s dans le tour et tu n'as choisi aucune action. Une fois par tour, en combat seulement
+    presse:    { nom: "Fin du tour proche, aucune action choisie", notes: [[1568, 0, .03, "triangle", .45], [1175, .5, .03, "triangle", .4]], delai: 4000, combat: true, rang: 2 }
   };
   var DEFAUTS = {
     general: .6, actif: true, arrierePlan: { chat: true }, heuresCalmes: null,
-    volumes: { message: .8, mention: .9, chuchote: .7, chat: .35, vol: 1, combat: .9, munitions: .8, neuvopack: .6, fouille: .5, rappel: .7, notif: .4, lieu: .4, tour: .8, zone: .7 }
+    volumes: { message: .8, mention: .9, chuchote: .7, chat: .35, vol: 1, combat: .9, munitions: .8, neuvopack: .6, fouille: .5, rappel: .7, notif: .4, lieu: .4, tour: .8, zone: .7, presse: .8 }
   };
   // Ambiance de lieu (REFONTE-2.md §14) : un fond continu à 10 % du volume général, fait sur place de bruit filtré et de sinus
   // graves. Une couche : ["bruit", filtre, fréquence Hz, Q, volume relatif], ["sinus", fréquence Hz, volume relatif] ou
@@ -225,7 +228,7 @@
   var ENTRE_DEUX = 1500;
   // L'état du personnage (v0.130.0, d'après les repères d'Agenda perso) : en plongée matricielle, ni le chat du lieu ni son
   // ambiance ; mort ou en cryogénisation, seuls le Courrier, ton nom cité et les rappels de DECK sonnent encore
-  var MUET_HORS_JEU = ["chat", "chuchote", "vol", "combat", "munitions", "neuvopack", "fouille", "notif", "lieu", "tour", "zone"];
+  var MUET_HORS_JEU = ["chat", "chuchote", "vol", "combat", "munitions", "neuvopack", "fouille", "notif", "lieu", "tour", "zone", "presse"];
   var SILENCES_ETAT = {
     plongee: { raison: "plongée matricielle", categories: ["chat", "chuchote", "lieu"] },
     mort: { raison: "personnage mort", categories: MUET_HORS_JEU },
@@ -2136,6 +2139,10 @@
     // (la zone d'informations, la scène « Action de X » et l'historique : bloc v0.113.0, le combat)
     "html.dcc-maquette #main_fight > #combat_barre_out { height: 3px !important; border-radius: 999px; background: rgb(255 255 255 / .08) !important; }",
     "html.dcc-maquette #combat_barre_out > #combat_barre_int { border-radius: 999px; background: var(--dcc-or) !important; }",
+    // Lot C (C1) : 5 s ou moins et aucune action choisie : la jauge s'épaissit et passe à l'ambre, fixe (aucune pulsation)
+    "html.dcc-maquette.dcc-combat-presse #main_fight > #combat_barre_out { height: 5px !important; }",
+    "html.dcc-maquette.dcc-combat-presse #combat_barre_out > #combat_barre_int { background: rgb(var(--dcc-alerte-rvb)) !important; }",
+    "html.dcc-maquette.dcc-combat-presse #main_fight #zone_informations_combat :is(#combat_zone_affichage, #combat_zone_affichage_desc) .attente { color: rgb(var(--dcc-alerte-rvb)) !important; }",
     // (la fenêtre des équipes, « Attaquants VS Défenseurs » : bloc v0.113.0, le combat)
     // Zone 10, les formulaires de l'AITL (rédiger une annonce, soumettre une prime) : des champs du kit à la place des
     // images du jeu (bords, coins, fond gris) ; le bouton du jeu garde son image, qui porte son texte
@@ -3071,7 +3078,8 @@
     "html.dcc-maquette:not(.dcc-combat) :is(#barre_sante, #barre_forme)[data-dcc-plein] > .dcc-val { opacity: .62; }",
     // Santé basse : sous le quart, un liseré rouge sourd sur le bord de la carte, fixe (aucune pulsation) ; le mot
     // « critique » est déjà écrit à côté de la santé
-    "html.dcc-maquette.dcc-sante-basse #zone_carte::after { content: ''; position: absolute; inset: 0; z-index: 130; pointer-events: none;",
+    // (lot C, C6 : le même liseré sur la carte du combat, là où il sert le plus ; sous la croix de position du jeu)
+    "html.dcc-maquette.dcc-sante-basse #zone_carte::after, html.dcc-maquette.dcc-sante-basse #main_fight #combat_carte::after { content: ''; position: absolute; inset: 0; z-index: 130; pointer-events: none;",
     "  box-shadow: inset 0 0 0 2px rgb(var(--dcc-danger-rvb) / .5), inset 0 0 28px rgb(var(--dcc-danger-rvb) / .16); }",
     // Le carton de lieu : à l'arrivée, le nom du lieu tel que le jeu l'écrit, l'adresse dessous, un filet à la lumière du
     // lieu ; posé sur le bas de la carte, il ne prend aucun clic et s'efface seul
@@ -4100,6 +4108,13 @@
     EN_COURS_COMBAT + "::before { display: none; }",
     TOUCHE_COMBAT + ".disabled { opacity: .4 !important; }",
     TOUCHE_COMBAT + ".disabled:hover { background: var(--dcc-relief) !important; --dcc-picto-c: var(--dcc-t2) !important; }",
+    // Lot C (C7) : la touche Tir dit l'état des munitions de l'arme en main : bord et picto ambre quand il en reste un
+    // dixième ou moins, rouges à vide, le chiffre en pastille dans le coin (les mêmes seuils que la case de l'équipement)
+    TOUCHE_COMBAT + "[data-dcc-mun='basses'] { border-color: rgb(var(--dcc-alerte-rvb) / .6) !important; --dcc-picto-c: rgb(var(--dcc-alerte-rvb)) !important; }",
+    TOUCHE_COMBAT + "[data-dcc-mun='vide'] { border-color: rgb(var(--dcc-danger-rvb) / .7) !important; --dcc-picto-c: var(--dcc-danger) !important; }",
+    TOUCHE_COMBAT + "[data-dcc-mun]::after { content: attr(data-dcc-mun-nb); display: block !important; position: absolute; right: 2px; top: 2px; min-width: 9px; padding: 0 4px; border-radius: 4px; pointer-events: none;",
+    "  font: 700 11px/13px var(--dcc-chiffres); text-align: center; color: var(--dcc-ardoise-1); background: rgb(var(--dcc-alerte-rvb)); }",
+    TOUCHE_COMBAT + "[data-dcc-mun='vide']::after { color: var(--dcc-blanc); background: var(--dcc-danger); }",
     VIDE_COMBAT + " { flex: 0 0 4px; width: 4px !important; min-width: 0; max-width: 4px; height: 40px !important; margin: 0 -3px 0 0 !important; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }",
     VIDE_COMBAT + "::after { display: none !important; }",
     // (la case du jeu qui porte un clic sans action, « visible link » quand la barre déborde, reste visible, très discrète)
@@ -6095,6 +6110,7 @@
       if (NOMS_ICONES_COMBAT[k] && a.getAttribute("aria-label") !== NOMS_ICONES_COMBAT[k]) a.setAttribute("aria-label", NOMS_ICONES_COMBAT[k]);
       var cle = CLES_ICONES_COMBAT[k] || "";
       if ((a.getAttribute("data-dcc-combat") || "") !== cle) { if (cle) a.setAttribute("data-dcc-combat", cle); else a.removeAttribute("data-dcc-combat"); }
+      if (cle === "tir") marquerTir(a); else if (a.hasAttribute("data-dcc-mun")) { a.removeAttribute("data-dcc-mun"); a.removeAttribute("data-dcc-mun-nb"); }
     });
     majEnCoursCombat();
     suivreEnCours();
@@ -9940,7 +9956,7 @@
   // choix : normale (rangée après 20 s si elle ne demande rien), rangée aussitôt, ou rangée sans son.
   // « Ne pas déranger » (maquette, points 9 et 12) : les notifications rangées sans son (sauf un combat), et seuls les sons
   // qui te concernent (mention, chuchotement, combat, tour) ; retenu sur cet appareil, coupé depuis la palette
-  var magNPD = magasin("nePasDeranger"), npd = magNPD.lire() === true, SONS_NPD = ["mention", "chuchote", "combat", "tour", "munitions", "vol", "zone"];
+  var magNPD = magasin("nePasDeranger"), npd = magNPD.lire() === true, SONS_NPD = ["mention", "chuchote", "combat", "tour", "munitions", "vol", "zone", "presse"];
   function modeNotif(type) { return npd && !/combat/i.test(type) ? "muette" : modesCats[categorieNotif(type)] || "normale"; }
   function basculerNPD() {
     npd = !npd;
@@ -13943,6 +13959,12 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.139.0", "Combat : pendant le tour (lot C)", [
+      ["139-presse", "Combat : à 5 s de la fin du tour sans action choisie, la jauge du tour et « Choisissez une action » passent à l'ambre, et un tic-tac sonne une fois ; rien dès qu'une action est choisie"],
+      ["139-sante", "Combat : sous le quart de ta santé, le liseré rouge sourd borde aussi la carte du combat ; les clics sur la carte passent toujours"],
+      ["139-tir", "Combat : avec une arme presque vide, la touche Tir a un bord ambre et le nombre de munitions dans son coin ; rouge avec 0 à vide"],
+      ["139-portee", "Combat : en choisissant une attaque ou un déplacement, les cases de portée du jeu restent visibles au-dessus des pions de DC Confort"],
+      ["139-action", "Combat : l'action choisie reste écrite et dessinée par le jeu (nom au-dessus, deux portraits) ; DC Confort n'y ajoute rien"]]],
     ["0.138.0", "Souterrains : lumière et zones à risques (lot S+Z)", [
       ["138-lumiere", "Souterrains : dans un lieu sombre, au pied de la carte, des barres et « Sombre · lumière 3/5 » ; rien en pleine lumière ni hors souterrain. À comparer à ce que tu vois : le plus sombre doit avoir le moins de barres"],
       ["138-nonvu", "Souterrains : quand le jeu recouvre des parties du lieu, le même bandeau dit « N parties non visibles d'ici »"],
@@ -14273,12 +14295,30 @@
   }
   // Tour de combat : l'anneau du premier de « Tour suivant » s'allume une fois quand il change (le seul mouvement en combat)
   var dernierTour = "", tourOuvert = false;
+  // Lot C (C1, d'après les minuteurs de tour des jeux tactiques) : il reste 5 s ou moins dans le tour et aucune action n'est
+  // choisie (le jeu montre encore « Choisissez une action ») : la jauge du tour et cette phrase passent à l'ambre, un
+  // tic-tac une fois par tour. Le jeu décompte les secondes lui-même (setTimeout, sans autre mutation à suivre) : DC Confort
+  // relit le chiffre deux fois par seconde tant que le tour est ouvert, et s'arrête avec lui
+  var SECONDES_PRESSE = 5, suiviPresse = null, presseSonnee = false;
+  function affiche(sel) { var e = document.querySelector(sel); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== "none"; }
+  function verifierPresse() {
+    var tr = document.querySelector("#combat_header #combat_barre_text .temps_restant"), ouvert = enCombat && !!tr && getComputedStyle(tr).display !== "none";
+    var sp = tr && tr.querySelector("span"), s = sp ? parseInt(sp.textContent, 10) : NaN;
+    var attend = (affiche("#combat_zone_affichage .attente") || affiche("#combat_zone_affichage_desc .attente")) && !affiche("#combat_zone_affichage_desc .action_prepare");
+    var presse = ouvert && attend && s >= 0 && s <= SECONDES_PRESSE;
+    if (racine.classList.contains("dcc-combat-presse") !== presse) racine.classList.toggle("dcc-combat-presse", presse);
+    if (presse && !presseSonnee) { presseSonnee = true; if (sons) sons.jouer("presse"); }
+    if (!ouvert) { presseSonnee = false; if (suiviPresse) { clearInterval(suiviPresse); suiviPresse = null; } }
+  }
   function majTour() {
     // Un tour commence (« Fin du tour dans Ns » paraît) : chacun choisit son action. Un triangle bref, onglet du jeu en
     // arrière-plan seulement (REFONTE-2.md §14). « Tour suivant » est l'ordre d'initiative, pas un « tour à toi »
     var tr = document.querySelector("#combat_header #combat_barre_text .temps_restant"), ouvert = !!tr && getComputedStyle(tr).display !== "none";
     if (ouvert && !tourOuvert && sons) sons.jouer("tour");
+    if (ouvert && !tourOuvert) presseSonnee = false;
     tourOuvert = ouvert;
+    if (ouvert && !suiviPresse) suiviPresse = setInterval(verifierPresse, 500);
+    verifierPresse();
     Array.prototype.forEach.call(document.querySelectorAll("#combat_turn_order .turn_unit"), function (t) {
       var im = t.querySelector("img.turn_avatar"), m = im && (im.getAttribute("title") || "").match(/\(Init:\s*(-?\d{1,4})\)/), v = m ? m[1] : "";
       if ((t.getAttribute("data-dcc-init") || "") !== v) { if (v) t.setAttribute("data-dcc-init", v); else t.removeAttribute("data-dcc-init"); }
@@ -14294,7 +14334,7 @@
     enCombat = oui;
     racine.classList.toggle("dcc-combat", oui);
     racine.classList.toggle("dcc-anime", mouvementPermis());
-    if (!oui) { dernierTour = ""; tourOuvert = false; }
+    if (!oui) { dernierTour = ""; tourOuvert = false; verifierPresse(); }
     etape("ambiance", majAmbiance);
     etape("décor", majAnimDecor);
     if (passerelle) passerelle.envoyer("combat", { actif: oui });
@@ -14580,7 +14620,16 @@
   }
   // L'arme en main (#equipement_inventaire, main droite ou gauche) : sa case se teinte quand il reste un dixième
   // des munitions ou moins, et rougit à vide ; un son au passage d'un état à l'autre, jamais au chargement.
+  // Lot C (C7) : le pire état des deux mains (vide avant basses) et le chiffre de cette arme sont aussi posés sur la touche
+  // Tir du menu de combat (majMenuCombat les y remet quand le jeu réécrit le menu)
+  var munTir = { etat: "", nb: "" };
+  function marquerTir(a) {
+    if (!munTir) return;
+    if ((a.getAttribute("data-dcc-mun") || "") !== munTir.etat) { if (munTir.etat) a.setAttribute("data-dcc-mun", munTir.etat); else a.removeAttribute("data-dcc-mun"); }
+    if ((a.getAttribute("data-dcc-mun-nb") || "") !== munTir.nb) { if (munTir.etat) a.setAttribute("data-dcc-mun-nb", munTir.nb); else a.removeAttribute("data-dcc-mun-nb"); }
+  }
   function majMunitions() {
+    var pire = { etat: "", nb: "" };
     Array.prototype.forEach.call(document.querySelectorAll("#equipement_inventaire .case_objet.case_main_droite, #equipement_inventaire .case_objet.case_main_gauche"), function (cas) {
       var sp = cas.querySelector("[class*='balles_munitions_']"), etat = "";
       if (sp) {
@@ -14595,7 +14644,11 @@
       else if (nb) nb.remove();
       if (etat && cas.id in etatsMunitions && etatsMunitions[cas.id] !== etat && sons) sons.jouer("munitions");
       etatsMunitions[cas.id] = etat;
+      if (etat === "vide" || (etat === "basses" && !pire.etat)) pire = { etat: etat, nb: String(n) };
     });
+    if (pire.etat === munTir.etat && pire.nb === munTir.nb) return;
+    munTir = pire;
+    Array.prototype.forEach.call(document.querySelectorAll("#combat_menu > [data-dcc-combat='tir']"), marquerTir);
   }
 
   // ---------- Un seul observateur pour toute la page, regroupé à chaque image ----------
@@ -14823,7 +14876,7 @@
     ".fouilles .periodes { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }",
     ".fouilles .chiffres { margin: 4px 0; font-size: 13px; color: var(--texte); font-variant-numeric: tabular-nums; }",
     ".fouilles .heures { display: flex; align-items: flex-end; gap: 2px; height: 48px; margin: 6px 0 2px; }",
-    ".fouilles .heures i { flex: 1; min-width: 0; border-radius: 2px 2px 0 0; background: var(--acc); }",
+    ".fouilles .heures i { flex: 1; min-width: 0; border-radius: 4px 4px 0 0; background: var(--acc); }",
     ".fouilles .heures i.peu { opacity: .3; }",
     ".fouilles > .dcc-k { margin-top: 8px; }"
   ].join("\n");
