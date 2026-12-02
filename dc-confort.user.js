@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.139.0
+// @version      0.140.0
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Rend l'écran de Dreadcast et son forum plus lisibles. Le Courrier, façon DDM V2, lit les messages auprès du jeu et envoie tes réponses, à ta demande seulement.
@@ -48,7 +48,7 @@
    Repères du jeu : DOM-JEU.md (relevés du 23 et du 24/10/2026). */
 (function () {
   "use strict";
-  var VERSION = "0.139.0";
+  var VERSION = "0.140.0";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -208,11 +208,16 @@
     zone:      { nom: "Entrée dans la zone d'une créature", notes: [[392, 0, .14, "triangle", .55], [294, .13, .24, "triangle", .5]], delai: 8000, rang: 2 },
     // Lot C (C1, d'après les minuteurs de tour des jeux tactiques) : un tic-tac d'horloge, deux coups secs et doux : il reste
     // 5 s dans le tour et tu n'as choisi aucune action. Une fois par tour, en combat seulement
-    presse:    { nom: "Fin du tour proche, aucune action choisie", notes: [[1568, 0, .03, "triangle", .45], [1175, .5, .03, "triangle", .4]], delai: 4000, combat: true, rang: 2 }
+    presse:    { nom: "Fin du tour proche, aucune action choisie", notes: [[1568, 0, .03, "triangle", .45], [1175, .5, .03, "triangle", .4]], delai: 4000, combat: true, rang: 2 },
+    // Lot A (A1, d'après DCSS) : un ping de sonar et son écho, très doux : une créature paraît pour la première fois dans ce
+    // lieu. (A3, d'après Into the Breach) : deux notes qui montent, l'inverse de « zone » : une créature s'est rapprochée et
+    // n'est plus qu'à 2 cases de t'avoir dans sa zone. Jamais en combat
+    vue:       { nom: "Créature en vue", notes: [[740, 0, .12, "sine", .4], [740, .24, .18, "sine", .18]], delai: 6000, rang: 1 },
+    approche:  { nom: "Une créature approche", notes: [[294, 0, .12, "triangle", .5], [392, .13, .2, "triangle", .55]], delai: 8000, rang: 2 }
   };
   var DEFAUTS = {
     general: .6, actif: true, arrierePlan: { chat: true }, heuresCalmes: null,
-    volumes: { message: .8, mention: .9, chuchote: .7, chat: .35, vol: 1, combat: .9, munitions: .8, neuvopack: .6, fouille: .5, rappel: .7, notif: .4, lieu: .4, tour: .8, zone: .7, presse: .8 }
+    volumes: { message: .8, mention: .9, chuchote: .7, chat: .35, vol: 1, combat: .9, munitions: .8, neuvopack: .6, fouille: .5, rappel: .7, notif: .4, lieu: .4, tour: .8, zone: .7, presse: .8, vue: .5, approche: .7 }
   };
   // Ambiance de lieu (REFONTE-2.md §14) : un fond continu à 10 % du volume général, fait sur place de bruit filtré et de sinus
   // graves. Une couche : ["bruit", filtre, fréquence Hz, Q, volume relatif], ["sinus", fréquence Hz, volume relatif] ou
@@ -228,7 +233,7 @@
   var ENTRE_DEUX = 1500;
   // L'état du personnage (v0.130.0, d'après les repères d'Agenda perso) : en plongée matricielle, ni le chat du lieu ni son
   // ambiance ; mort ou en cryogénisation, seuls le Courrier, ton nom cité et les rappels de DECK sonnent encore
-  var MUET_HORS_JEU = ["chat", "chuchote", "vol", "combat", "munitions", "neuvopack", "fouille", "notif", "lieu", "tour", "zone", "presse"];
+  var MUET_HORS_JEU = ["chat", "chuchote", "vol", "combat", "munitions", "neuvopack", "fouille", "notif", "lieu", "tour", "zone", "presse", "vue", "approche"];
   var SILENCES_ETAT = {
     plongee: { raison: "plongée matricielle", categories: ["chat", "chuchote", "lieu"] },
     mort: { raison: "personnage mort", categories: MUET_HORS_JEU },
@@ -1484,9 +1489,78 @@
     return lignes.join("\n");
   }
 
+  // ---------- Lot A : anticiper (02/12/2026) ----------
+  // La limite d'une créature : sa première case sûre, ou, sans zone sûre (androïde, garde, inconnu), la fin de sa bande
+  function limite(c) { var z = zoneDe(c.cle, c.mesure); return z.surete > 0 ? z.surete : z.sureteMax; }
+  // A2 et S4 : ta marge, en cases, avant la zone la plus proche d'une créature à l'arrêt (une créature qui se déplace
+  // n'attaque pas). « dedans » : dans une zone sûre ; « peut » : dans une bande ; sinon la marge, une case de moins quand le
+  // lieu est sombre (vision 1 à 3), ce qui est dit (reduite). null s'il n'y a aucune créature à l'arrêt qui ait une zone
+  var VISION_REDUITE = 3;
+  function marge(creatures, moi, vision) {
+    if (!moi) return null;
+    var min = null, qui = null, dedans = false, bande = false;
+    (creatures || []).forEach(function (c) {
+      if (c.bouge || !CREATURES[c.cle]) return;
+      var z = zoneDe(c.cle, c.mesure), lim = limite(c), d = distance(c, moi);
+      if (!lim) return;
+      if (z.surete > 0 && d < z.surete) dedans = true;
+      else if (d < z.sureteMax) bande = true;
+      if (min === null || d - lim < min) { min = d - lim; qui = c; }
+    });
+    if (min === null) return null;
+    var reduite = vision !== null && vision !== undefined && vision >= 1 && vision <= VISION_REDUITE;
+    var n = Math.max(0, min - (reduite ? 1 : 0));
+    return { etat: dedans ? "dedans" : bande ? "peut" : n <= 1 ? "proche" : "large", n: n, reduite: reduite, qui: qui };
+  }
+  // A1, A3, A4, A5 : le suivi des créatures d'un relevé de la carte au suivant, dans un même lieu. Une créature est suivie par
+  // son espèce et son nom ; deux pions de même nom et même espèce ne sont pas suivis (on ne saurait pas qui est qui), sauf
+  // pour « en vue ». Les événements rendus : « vue » (première fois dans ce lieu ; jamais pour un inconnu, qui peut être un
+  // joueur), « approche » (elle a changé de case et s'est rapprochée de toi, et il lui reste 2 cases ou moins avant de t'avoir
+  // dans sa zone : une fois, jusqu'à ce qu'elle reparte), « reveil » (au repos, elle se remet à bouger).
+  var APPROCHE_MARGE = 2, APPROCHE_MS = 30000, OUBLI_MS = 120000;
+  function suiviNeuf(lieu) { return { lieu: lieu || "", vus: Object.create(null), c: Object.create(null) }; }
+  function cleSuivi(c) { return c.cle + "|" + simple(c.nom); }
+  function suivre(suivi, creatures, moi, lieu, t) {
+    if (!suivi || suivi.lieu !== (lieu || "")) suivi = suiviNeuf(lieu);
+    var ev = [], compte = Object.create(null);
+    (creatures || []).forEach(function (c) { var k = cleSuivi(c); compte[k] = (compte[k] || 0) + 1; });
+    (creatures || []).forEach(function (c) {
+      var k = cleSuivi(c), d = moi ? distance(c, moi) : null;
+      if (c.cle !== "inconnue" && CREATURES[c.cle] && !(k in suivi.vus)) { suivi.vus[k] = t; ev.push({ type: "vue", c: c, d: d }); }
+      if (compte[k] > 1) { delete suivi.c[k]; return; }
+      var p = suivi.c[k], etat = c.etat || "";
+      if (!p) { suivi.c[k] = { x: c.x, y: c.y, d: d, etat: etat, depuis: t, sur: false, approche: 0, alerte: false, t: t }; return; }
+      var bouge = p.x !== c.x || p.y !== c.y, lim = limite(c), reste = d === null ? null : d - lim;
+      if (bouge && d !== null && p.d !== null) {
+        if (d < p.d) p.approche = t;
+        else if (d > p.d) { p.approche = 0; p.alerte = false; }
+      }
+      if (p.approche && t - p.approche > APPROCHE_MS) p.approche = 0;
+      if (reste !== null && reste > APPROCHE_MARGE + 1) p.alerte = false;
+      if (p.approche === t && reste !== null && reste >= 0 && reste <= APPROCHE_MARGE && !p.alerte && lim) { p.alerte = true; ev.push({ type: "approche", c: c, d: d, marge: reste }); }
+      if (etat !== p.etat) {
+        if (p.etat === "repos" && etat === "deplacement") ev.push({ type: "reveil", c: c, d: d });
+        p.etat = etat; p.depuis = t; p.sur = true;
+      }
+      p.x = c.x; p.y = c.y; p.d = d; p.t = t;
+    });
+    Object.keys(suivi.c).forEach(function (k) { if (t - suivi.c[k].t > OUBLI_MS) delete suivi.c[k]; });
+    return { suivi: suivi, ev: ev };
+  }
+  // Ce que le suivi sait d'une créature : { etat, depuis, sur (vu changer), approche } ou null
+  function suiviDe(suivi, c) { return suivi && suivi.c[cleSuivi(c)] || null; }
+  // « au repos depuis 4 min », « au repos depuis au moins 4 min » (déjà au repos quand elle a paru), rien sous une minute
+  var NOMS_ETAT = { repos: "au repos", deplacement: "en déplacement", combat: "en combat" };
+  function texteEtat(s, t) {
+    if (!s || !NOMS_ETAT[s.etat]) return "";
+    var min = Math.floor((t - s.depuis) / 60000);
+    return NOMS_ETAT[s.etat] + (min >= 1 ? " depuis " + (s.sur ? "" : "au moins ") + min + " min" : "");
+  }
+
   racine.DCC_ST = { CREATURES: CREATURES, CLASSABLES: CLASSABLES, MESURES_MIN: MESURES_MIN, reconnaitre: reconnaitre, fichierAvatar: fichierAvatar, distance: distance,
     zoneDe: zoneDe, cases: cases, chemins: chemins, situation: situation, fiche: fiche,
-    carnetNeuf: carnetNeuf, carnetLu: relireCarnet, noter: noter, classer: classer, mesurer: mesurer, especeDe: especeDe, mesures: mesures, mesureDe: mesureDe, texteCarnet: texteCarnet };
+    carnetNeuf: carnetNeuf, carnetLu: relireCarnet, noter: noter, classer: classer, mesurer: mesurer, especeDe: especeDe, mesures: mesures, mesureDe: mesureDe, texteCarnet: texteCarnet,
+    limite: limite, marge: marge, suiviNeuf: suiviNeuf, suivre: suivre, suiviDe: suiviDe, texteEtat: texteEtat, APPROCHE_MARGE: APPROCHE_MARGE };
 })(window);
   /* souterrains:fin */
 
@@ -3332,6 +3406,23 @@
     "#zone_carte .dcc-st-lumiere .dcc-st-barres i { display: block; width: 3px; height: 8px; border-radius: 4px; background: rgb(255 255 255 / .16); }",
     "#zone_carte .dcc-st-lumiere .dcc-st-barres i.on { background: #e9d9a6; }",
     "#zone_carte .dcc-st-lumiere .dcc-st-nonvu { color: #9aa6b8; }",
+    // Lot A : sous ta croix, ta marge (vert d'eau, ambre à 1 case ou dans une bande, rouge dans une zone) ; la ligne « en
+    // vue / approche / se remet à bouger » au pied de la carte ; pictos d'état et pointe d'approche sur les jauges ; l'anneau
+    // du réveil. Rien ne prend de clic
+    "#zone_carte .dcc-st-marge { position: absolute; z-index: 131; transform: translateX(-50%); padding: 0 4px; height: 16px; box-sizing: border-box; pointer-events: none; white-space: nowrap;",
+    "  font: 600 11px/14px 'Segoe UI', system-ui, sans-serif; letter-spacing: 0; text-transform: none; color: " + V3.ok + "; background: rgb(6 8 14 / .82); border: 1px solid currentColor; border-radius: 4px; }",
+    "#zone_carte .dcc-st-marge[data-etat='proche'], #zone_carte .dcc-st-marge[data-etat='peut'] { color: rgb(var(--dcc-alerte-rvb, 240 168 58)); }",
+    "#zone_carte .dcc-st-marge[data-etat='dedans'] { color: rgb(var(--dcc-danger-rvb, 255 120 132)); }",
+    "#zone_carte .dcc-st-annonce { position: absolute; left: 4px; z-index: calc(var(--dcc-z-survol, 140) - 1); height: 22px; padding: 0 8px; box-sizing: border-box; pointer-events: none; white-space: nowrap;",
+    "  font: 400 12px/20px 'Segoe UI', system-ui, sans-serif; letter-spacing: 0; text-transform: none; color: #dfe6f0; background: rgb(10 15 26 / .88); border: 1px solid rgb(255 255 255 / .1); border-left: 2px solid " + V3.ok + "; border-radius: 4px; }",
+    "#zone_carte .dcc-st-annonce[data-sorte='approche'] { border-left-color: rgb(var(--dcc-alerte-rvb, 240 168 58)); }",
+    "#zone_carte .dcc-st-annonce[hidden] { display: none; }",
+    "#zone_carte .dcc-st-jauges :is(.dcc-st-e-repos, .dcc-st-e-depl, .dcc-st-e-combat, .dcc-st-approche) { stroke: rgb(6 8 14 / .9); paint-order: stroke; stroke-linejoin: round; }",
+    "#zone_carte .dcc-st-jauges .dcc-st-e-repos { fill: #c8d1de; stroke-width: 2; }",
+    "#zone_carte .dcc-st-jauges :is(.dcc-st-e-depl, .dcc-st-e-combat) { fill: none; stroke-width: 1.5; }",
+    "#zone_carte .dcc-st-jauges .dcc-st-e-depl { stroke: #c8d1de; } #zone_carte .dcc-st-jauges .dcc-st-e-combat { stroke: rgb(var(--dcc-danger-rvb, 255 120 132)); }",
+    "#zone_carte .dcc-st-jauges .dcc-st-approche { fill: rgb(var(--dcc-alerte-rvb, 240 168 58)); stroke-width: 2; }",
+    "#zone_carte .dcc-st-jauges .dcc-st-reveil { fill: none; stroke: rgb(var(--dcc-alerte-rvb, 240 168 58)); stroke-width: 2; opacity: 0; }",
     // Lot R : le « ? » d'un pion que rien ne reconnaît, au coin haut droit de sa case, sur la jauge
     "#zone_carte .dcc-st-jauges .dcc-st-q { font: 700 10px/1 'Segoe UI', system-ui, sans-serif; fill: rgb(var(--dcc-alerte-rvb, 240 168 58)); stroke: rgb(6 8 14 / .9); stroke-width: 3px; paint-order: stroke; }",
     // Lot R : le menu « Classer » (Alt + clic sur une créature), seul élément des souterrains qui prend les clics
@@ -5584,7 +5675,9 @@
       });
       if (!cle) return;
       var e = pion.querySelector(".le_icon_perso");
-      lues.push({ x: +m[1], y: +m[2], cle: cle, nom: nomCle, mesure: ST.mesureDe(agg, cle, nomCle), bouge: !!e && e.classList.contains("deplacement") });
+      // Lot A (A4) : l'état que le jeu donne au pion (classes de .le_icon_perso)
+      var etat = !e ? "" : e.classList.contains("en_combat") ? "combat" : e.classList.contains("deplacement") ? "deplacement" : e.classList.contains("repos") ? "repos" : "";
+      lues.push({ x: +m[1], y: +m[2], cle: cle, nom: nomCle, mesure: ST.mesureDe(agg, cle, nomCle), bouge: etat === "deplacement", etat: etat });
     });
     if (change) carnetChange();
     return lues;
@@ -5647,7 +5740,7 @@
     return { jauges: j, fiche: f };
   }
   function retirerST(cc) {
-    if (cc) Array.prototype.forEach.call(cc.querySelectorAll(":scope > :is(.dcc-st, .dcc-st-jauges, .dcc-st-fiche, .dcc-st-lumiere)"), function (n) { n.remove(); });
+    if (cc) Array.prototype.forEach.call(cc.querySelectorAll(":scope > :is(.dcc-st, .dcc-st-jauges, .dcc-st-fiche, .dcc-st-lumiere, .dcc-st-marge, .dcc-st-annonce)"), function (n) { n.remove(); });
     glisseST.forEach(function (a) { try { a.cancel(); } catch (e) { /* déjà fini */ } });
     glisseST = [];
     disparusST = [];
@@ -5715,7 +5808,7 @@
     creaturesST = lireCreaturesST(cc);
     // Lot R : la dernière carte vue hors combat, pour mesurer à quelle distance une créature t'a attaquée
     if (!enCombat) avantCombatST = { t: Date.now(), moi: moiST, creatures: creaturesST.slice() };
-    var sig = cols + "x" + lignes + "|" + versionCarnetST + "|" + visionST() + "/" + masquesVisiblesST() + "|" + (moiST ? moiST.x + "," + moiST.y : "") + "|" + creaturesST.map(function (c) { return c.x + "," + c.y + c.cle + (c.bouge ? "~" : ""); }).join(";");
+    var sig = cols + "x" + lignes + "|" + versionCarnetST + "|" + visionST() + "/" + masquesVisiblesST() + "|" + (moiST ? moiST.x + "," + moiST.y : "") + "|" + creaturesST.map(function (c) { return c.x + "," + c.y + c.cle + c.etat; }).join(";");
     if (sig === sigST && h) return;
     var avant = h ? precST : [];
     sigST = sig;
@@ -5759,7 +5852,88 @@
     h.dccZone = z;
     lumiereST(cc, lignes);
     h.dccTaille = { cols: cols, lignes: lignes };
+    anticiperST(cc, haut.jauges, lignes);
     survolerST(survolST, true);
+  }
+  // ---------- Lot A (02/12/2026) : anticiper en souterrain ----------
+  // A1 (DCSS) : une créature paraît pour la première fois dans ce lieu : « Rat en vue, 11 m » sous la carte, un ping doux.
+  // A2 + S4 : sous ta croix, ta marge avant la zone la plus proche d'une créature à l'arrêt, une case de moins dans le noir.
+  // A3 (Into the Breach) : une créature qui s'est rapprochée porte une pointe vers toi au bout de sa jauge ; à 2 cases ou
+  // moins de t'avoir dans sa zone, « Rat : 2 m de marge » et un son, une fois. A4 (Brogue) : l'état que le jeu lui donne,
+  // en picto au pied de sa case (repos, déplacement, combat). A5 : au repos, elle se remet à bouger : un anneau, une fois.
+  // Rien n'est deviné : tout vient de la carte telle que le jeu la montre, d'un relevé au suivant.
+  var suiviST = null, annonceST = null;
+  function nomCreatureST(c) { var sp = window.DCC_ST.CREATURES[c.cle]; return c.cle === "autre" || c.cle === "inconnue" ? c.nom || sp.nom : sp.nom; }
+  function annoncerST(cc, lignes, texte, sorte) {
+    var a = cc.querySelector(":scope > .dcc-st-annonce");
+    if (!a) { a = el("div", "dcc-st-annonce"); a.setAttribute("role", "status"); if (nos) nos.add(a); cc.appendChild(a); }
+    // Au-dessus du bandeau de lumière quand il est là
+    a.style.top = (lignes * CASE_ST - (cc.querySelector(":scope > .dcc-st-lumiere") ? 52 : 26)) + "px";
+    a.textContent = texte;
+    a.setAttribute("data-sorte", sorte);
+    a.hidden = false;
+    clearTimeout(annonceST);
+    annonceST = setTimeout(function () { a.hidden = true; }, 6000);
+  }
+  function anticiperST(cc, j, lignes) {
+    var ST = window.DCC_ST, t = Date.now(), r = ST.suivre(suiviST, creaturesST, moiST, lieuST(), t), svg = j.querySelector("svg");
+    suiviST = r.suivi;
+    // A1, A3, A5 : rien en combat (le combat a son propre écran)
+    if (!enCombat) {
+      var vues = r.ev.filter(function (e) { return e.type === "vue"; }).sort(function (a, b) { return (a.d === null ? 99 : a.d) - (b.d === null ? 99 : b.d); });
+      var proches = r.ev.filter(function (e) { return e.type === "approche"; }), reveils = r.ev.filter(function (e) { return e.type === "reveil"; });
+      var dist = function (e) { return e.d === null ? "" : ", " + e.d + " m"; };
+      if (proches.length) {
+        annoncerST(cc, lignes, proches.map(function (e) { return nomCreatureST(e.c) + " : " + e.marge + " m de marge"; }).join(" · "), "approche");
+        if (sons) sons.jouer("approche");
+      } else if (vues.length) {
+        annoncerST(cc, lignes, vues.length === 1 ? nomCreatureST(vues[0].c) + " en vue" + dist(vues[0]) : vues.length + " créatures en vue : " + vues.slice(0, 3).map(function (e) { return nomCreatureST(e.c) + (e.d === null ? "" : " " + e.d + " m"); }).join(", ") + (vues.length > 3 ? "…" : ""), "vue");
+        if (sons) sons.jouer("vue");
+      } else if (reveils.length) annoncerST(cc, lignes, reveils.map(function (e) { return nomCreatureST(e.c); }).join(", ") + (reveils.length > 1 ? " se remettent" : " se remet") + " à bouger", "reveil");
+      reveils.forEach(function (e) {
+        var o = svgST("circle", "dcc-st-reveil");
+        o.setAttribute("cx", e.c.x * CASE_ST + 12.5); o.setAttribute("cy", e.c.y * CASE_ST + 12.5); o.setAttribute("r", "13");
+        svg.appendChild(o);
+        var a = animer(o, [{ opacity: 0 }, { opacity: 1, offset: .25 }, { opacity: 0 }], 900);
+        if (a) a.finished.then(function () { o.remove(); }, function () { o.remove(); }); else { o.style.opacity = "1"; setTimeout(function () { o.remove(); }, 1500); }
+      });
+    }
+    // A4 : les pictos d'état, à gauche de la jauge ; A3 : la pointe vers toi, à droite
+    var etats = { repos: [], deplacement: [], combat: [] }, pointes = [];
+    creaturesST.forEach(function (c) {
+      var X = c.x * CASE_ST, Y = c.y * CASE_ST;
+      if (c.etat === "repos") etats.repos.push("M" + (X + 4.5) + " " + (Y + 20.5) + "a3 3 0 0 0 0 6a4 4 0 0 1 0-6z");
+      else if (c.etat === "deplacement") etats.deplacement.push("M" + (X + 1.5) + " " + (Y + 21) + "l3 2.5l-3 2.5");
+      else if (c.etat === "combat") etats.combat.push("M" + (X + 1) + " " + (Y + 21) + "l5 5M" + (X + 6) + " " + (Y + 21) + "l-5 5");
+      var s = ST.suiviDe(suiviST, c);
+      if (s && s.approche && moiST) {
+        var dx = moiST.x - c.x, dy = moiST.y - c.y, cx = X + 22, cy = Y + 23.5;
+        pointes.push(Math.abs(dx) >= Math.abs(dy)
+          ? "M" + (cx + (dx > 0 ? 3 : -3)) + " " + cy + "l" + (dx > 0 ? -5 : 5) + " -3v6z"
+          : "M" + cx + " " + (cy + (dy > 0 ? 3 : -3)) + "l-3 " + (dy > 0 ? -5 : 5) + "h6z");
+      }
+    });
+    var poser = function (cls, d) { var p = svg.querySelector("." + cls) || svg.appendChild(svgST("path", cls)); if (p.getAttribute("d") !== d) p.setAttribute("d", d); };
+    poser("dcc-st-e-repos", etats.repos.join(""));
+    poser("dcc-st-e-depl", etats.deplacement.join(""));
+    poser("dcc-st-e-combat", etats.combat.join(""));
+    poser("dcc-st-approche", pointes.join(""));
+    // Une pointe s'éteint 30 s après le dernier pas vers toi : un nouveau dessin la retire
+    clearTimeout(anticiperST.pointes);
+    if (pointes.length) anticiperST.pointes = setTimeout(function () { sigST = ""; majZonesST(); }, 31000);
+    // A2 + S4 : la marge sous ta croix
+    var m = ST.marge(creaturesST, moiST, visionST()), b = cc.querySelector(":scope > .dcc-st-marge");
+    if (!m) { if (b) b.remove(); return; }
+    if (!b) { b = el("div", "dcc-st-marge"); if (nos) nos.add(b); cc.appendChild(b); }
+    b.style.left = (moiST.x * CASE_ST + CASE_ST / 2) + "px";
+    b.style.top = ((moiST.y + 1) * CASE_ST + 2) + "px";
+    var txt = m.etat === "dedans" ? "dans une zone" : m.etat === "peut" ? "zone possible" : "marge " + m.n + " m" + (m.reduite ? " · réduite" : "");
+    if (b.textContent !== txt) b.textContent = txt;
+    if (b.getAttribute("data-etat") !== m.etat) b.setAttribute("data-etat", m.etat);
+    var qui = nomCreatureST(m.qui);
+    b.title = m.etat === "dedans" ? "Tu es dans la zone d'une créature à l'arrêt (" + qui + ")" : m.etat === "peut" ? "Tu es dans une bande où " + qui + " peut attaquer selon les guides"
+      : m.n + " case" + (m.n > 1 ? "s" : "") + " avant la zone de " + qui + (m.reduite ? " · marge réduite d'une case : obscurité" : "");
+    b.setAttribute("aria-label", b.title);
   }
   // Lot S+Z (Z3) : la case vide sous la souris, cerclée de rouge si elle est dans la zone d'une créature à l'arrêt, d'ambre si
   // elle est dans une bande « peut-être » ; rien sur ta case ni hors zone. Pas de trajet tracé : le jeu le calcule chez lui
@@ -5826,6 +6000,9 @@
       l1.appendChild(toi);
     }
     if (cible.bouge) txt.unshift("se déplace : n'attaque pas");
+    // Lot A (A4) : depuis quand elle est dans cet état, d'après ce que la carte a montré
+    var depuis = ST.texteEtat(ST.suiviDe(suiviST, cible), Date.now());
+    if (depuis && !(cible.bouge && /^en déplacement$/.test(depuis))) txt.unshift(depuis);
     // Lot U3 (PullGuard) : une estimation dite comme telle, pas une précision feinte. Lot R : la portée mesurée quand il y a
     // assez de mesures, celle des guides à côté ; « Alt + clic : classer » pour qui n'a pas d'espèce
     var me = cible.mesure, g = ST.zoneDe(cible.cle, null), gFin = Math.max(g.surete, g.sureteMax) - 1;
@@ -9956,7 +10133,7 @@
   // choix : normale (rangée après 20 s si elle ne demande rien), rangée aussitôt, ou rangée sans son.
   // « Ne pas déranger » (maquette, points 9 et 12) : les notifications rangées sans son (sauf un combat), et seuls les sons
   // qui te concernent (mention, chuchotement, combat, tour) ; retenu sur cet appareil, coupé depuis la palette
-  var magNPD = magasin("nePasDeranger"), npd = magNPD.lire() === true, SONS_NPD = ["mention", "chuchote", "combat", "tour", "munitions", "vol", "zone", "presse"];
+  var magNPD = magasin("nePasDeranger"), npd = magNPD.lire() === true, SONS_NPD = ["mention", "chuchote", "combat", "tour", "munitions", "vol", "zone", "presse", "approche"];
   function modeNotif(type) { return npd && !/combat/i.test(type) ? "muette" : modesCats[categorieNotif(type)] || "normale"; }
   function basculerNPD() {
     npd = !npd;
@@ -13959,6 +14136,12 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.140.0", "Souterrains : anticiper (lot A)", [
+      ["140-vue", "Souterrains : une créature qui paraît pour la première fois dans une salle s'annonce au pied de la carte (« Rat en vue, 11 m ») avec un ping doux ; une seule fois par créature et par salle, rien en combat ni pour un « ? »"],
+      ["140-marge", "Souterrains : sous ta croix, « marge N m » avant la zone la plus proche (vert d'eau, ambre à 1 ou moins, rouge « dans une zone ») ; dans un lieu sombre (lumière 3/5 ou moins), « · réduite » et une case de moins"],
+      ["140-approche", "Souterrains : une créature qui se rapproche de toi porte une petite pointe ambre vers toi au bout de sa jauge ; à 2 m de marge ou moins, « Rat : 2 m de marge » et deux notes qui montent, une fois"],
+      ["140-etat", "Souterrains : à gauche de la jauge, un croissant pour une créature au repos, une flèche en déplacement, une croix rouge en combat ; au survol, « au repos depuis 4 min »"],
+      ["140-reveil", "Souterrains : une créature au repos qui se remet à bouger fait paraître un anneau ambre une fois, et « Rat se remet à bouger »"]]],
     ["0.139.0", "Combat : pendant le tour (lot C)", [
       ["139-presse", "Combat : à 5 s de la fin du tour sans action choisie, la jauge du tour et « Choisissez une action » passent à l'ambre, et un tic-tac sonne une fois ; rien dès qu'une action est choisie"],
       ["139-sante", "Combat : sous le quart de ta santé, le liseré rouge sourd borde aussi la carte du combat ; les clics sur la carte passent toujours"],
