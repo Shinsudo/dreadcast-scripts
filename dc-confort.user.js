@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.142.0
+// @version      0.143.0
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Rend l'écran de Dreadcast et son forum plus lisibles. Le Courrier, façon DDM V2, lit les messages auprès du jeu et envoie tes réponses, à ta demande seulement.
@@ -48,7 +48,7 @@
    Repères du jeu : DOM-JEU.md (relevés du 23 et du 24/10/2026). */
 (function () {
   "use strict";
-  var VERSION = "0.142.0";
+  var VERSION = "0.143.0";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -2113,7 +2113,132 @@
     SK + " .skw-like.on { color: " + PRESENCE.proche + "; }",
     SK + " .skw-com { border-left-color: rgb(var(--dcc-filet-rvb) / .16); color: var(--dcc-t2); font-size: 12.5px; }",
     SK + " .skw-com.skw-new { border-left-color: var(--dcc-acc); }",
-    SK + " .skw-notif { margin: 0; padding: 9px 14px; background: none; border: 0; border-radius: 0; border-bottom: 1px solid rgb(var(--dcc-filet-rvb) / .08); color: var(--dcc-t1); }"
+    SK + " .skw-notif { margin: 0; padding: 9px 14px; background: none; border: 0; border-radius: 0; border-bottom: 1px solid rgb(var(--dcc-filet-rvb) / .08); color: var(--dcc-t1); }",
+    // ---------- Lots K5, K6, K7 (03/12/2026, v0.143.0) : lire comme un fil, les médias, les notifications en jeu ----------
+    // (PROPOSITIONS-SKWIK-V2-2026-12-03.md). Ce sont toujours les boutons de Skwik, habillés et rangés par habillerSkwik.
+    SK + " #skw-panel { width: 400px; }",
+    SK + " .dcc-skw-i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }",
+    // K5 : une ligne par auteur (nom, @pseudo, heure ; le numéro au survol), texte en 15 px, avatars de 40 px
+    SK + " .skw-card { padding: 12px 16px 4px; }",
+    SK + " .skw-card > img, " + SK + " .skw-avlink img, " + SK + " .skw-av { width: 40px; height: 40px; flex: none; }",
+    SK + " .skw-av { font-size: 18px; }",
+    SK + " .skw-meta, " + SK + " .skw-cmeta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; min-height: 24px; }",
+    SK + " .skw-meta b { font-size: 14.5px; } " + SK + " .skw-real { margin-left: 0; }",
+    SK + " .dcc-skw-date { color: var(--dcc-t2); white-space: nowrap; font-variant-numeric: tabular-nums; }",
+    SK + " .skw-body { margin: 2px 0 4px; font-size: 15px; line-height: 1.45; }",
+    // « ⋯ » : Modifier, Supprimer…, Voir sur le forum, son EDC (les boutons de Skwik, rangés dans le menu)
+    SK + " .dcc-skw-plus { position: relative; margin-left: auto; }",
+    SK + " .dcc-skw-plus > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 999px; color: var(--dcc-t2); cursor: pointer; }",
+    SK + " .dcc-skw-plus > summary::-webkit-details-marker { display: none; }",
+    SK + " .dcc-skw-plus > summary:hover, " + SK + " .dcc-skw-plus[open] > summary { background: rgb(var(--dcc-filet-rvb) / .14); color: var(--dcc-t1); }",
+    SK + " .dcc-skw-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 4; display: flex; flex-direction: column; min-width: 190px; padding: 4px; box-sizing: border-box;",
+    "  background: var(--dcc-menu); border: 1px solid rgb(var(--dcc-filet-rvb) / .3); border-radius: 10px; box-shadow: 0 12px 30px #000a; }",
+    SK + " .dcc-skw-menu > .skw-act { display: flex !important; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px !important; border: 0; border-radius: 6px; background: none;",
+    "  color: var(--dcc-t1) !important; font: 13px 'Segoe UI', sans-serif !important; text-align: left; text-decoration: none !important; cursor: pointer; }",
+    SK + " .dcc-skw-menu > .skw-act:hover { background: rgb(var(--dcc-acc-rvb) / .12); }",
+    SK + " .dcc-skw-menu > .skw-act.dcc-skw-danger { color: var(--dcc-danger) !important; }",
+    // Les actions alignées avec leur chiffre, ordre fixe (réponses, répondre, citer, aimer), cibles de 34 px
+    SK + " .dcc-skw-actions { clear: both; display: flex; align-items: center; justify-content: space-between; max-width: 290px; margin: 4px 0 2px -8px; }",
+    SK + " .dcc-skw-actions > button { display: inline-flex !important; align-items: center; gap: 6px; min-width: 34px; height: 34px; margin: 0 !important; padding: 0 8px !important; border: 0; border-radius: 999px;",
+    "  background: none; color: var(--dcc-t2); font: 13px var(--dcc-chiffres); font-variant-numeric: tabular-nums; cursor: pointer; }",
+    SK + " .dcc-skw-actions > button:hover { background: rgb(var(--dcc-acc-rvb) / .12); color: var(--dcc-acc); }",
+    SK + " .dcc-skw-actions > button[aria-expanded='true'] { color: var(--dcc-t1); }",
+    SK + " .skw-like.dcc-skw-aime:hover, " + SK + " .skw-like.dcc-skw-aime.on { color: #e48aa8; }",
+    SK + " .dcc-skw-actions > button.dcc-skw-aime:hover { background: rgb(228 138 168 / .12); }",
+    SK + " .skw-like.dcc-skw-aime.on .dcc-skw-i { fill: currentColor; }",
+    SK + " .skw-like + .skw-like { margin-left: 0; }",
+    // Les réponses : la première, puis « Voir les N autres réponses »
+    SK + " .skw-com { margin: 8px 0 0; padding: 0 0 0 10px; color: var(--dcc-t1); font-size: 14px; }",
+    SK + " .skw-com.dcc-skw-cache { display: none; }",
+    SK + " .skw-com .skw-like.dcc-skw-aime { display: inline-flex; align-items: center; gap: 4px; height: 26px; margin: 2px 0 0 -6px; padding: 0 6px; border-radius: 999px; font: 12px var(--dcc-chiffres); }",
+    SK + " .skw-com .dcc-skw-i { width: 15px; height: 15px; }",
+    SK + " .dcc-skw-voir { all: unset; display: block; min-height: 26px; margin: 4px 0 0 12px; color: var(--dcc-acc); font: 600 13px/26px 'Segoe UI', sans-serif; cursor: pointer; }",
+    SK + " .dcc-skw-voir:hover { text-decoration: underline; } " + SK + " .dcc-skw-voir:focus-visible { outline: 2px solid var(--dcc-acc); outline-offset: 1px; border-radius: 4px; }",
+    // « ↑ N nouveaux skwiks » en haut du fil
+    SK + " .dcc-skw-ancre { position: absolute; left: 50%; z-index: 3; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; transform: translateX(-50%);",
+    "  background: var(--dcc-acc); color: var(--dcc-encre); font: 600 13px 'Segoe UI', sans-serif; box-shadow: 0 6px 18px #0008; cursor: pointer; }",
+    SK + " .dcc-skw-ancre[hidden] { display: none; } " + SK + " .dcc-skw-ancre .dcc-skw-i { width: 16px; height: 16px; stroke-width: 2.2; }",
+    // En-tête : de vrais noms, des icônes, l'onglet « Notifications » / « ← Fil »
+    SK + " #skw-tools { align-items: center; gap: 4px; }",
+    SK + " #skw-tools > span { width: 32px; height: 32px; border-bottom: 0 !important; cursor: pointer; }",
+    SK + " #skw-tools > span.dcc-skw-onglet { width: auto; gap: 6px; padding: 0 12px; border-radius: 999px; background: rgb(var(--dcc-filet-rvb) / .1); color: var(--dcc-t1); font: 600 12.5px 'Segoe UI', sans-serif; }",
+    SK + " #skw-tools > span.dcc-skw-onglet.dcc-actif { background: rgb(var(--dcc-acc-rvb) / .18); color: var(--dcc-acc); }",
+    SK + " #skw-tools > span.dcc-skw-onglet .dcc-skw-i { width: 15px; height: 15px; }",
+    // La saisie : repliée sur une ligne ; ouverte, « En tant que », l'anneau, l'aide, les aperçus de ce qui s'affichera
+    SK + " #skw-text { transition: height var(--dcc-d-court, .15s); }",
+    "html[data-dcc-mouvement='aucun'] #skw-text { transition: none; }",
+    SK + " #skw-text { box-sizing: border-box; } " + SK + " #skw-compose.dcc-skw-replie #skw-text { height: 38px; overflow: hidden; }",
+    SK + " #skw-compose.dcc-skw-replie > :not(#skw-text):not(#skw-quote) { display: none !important; }",
+    SK + " .dcc-skw-qui { margin: 0 0 6px; color: var(--dcc-t2); font-size: 12.5px; } " + SK + " .dcc-skw-qui b { color: var(--dcc-t1); font-weight: 600; }",
+    SK + " .dcc-skw-apercus { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } " + SK + " .dcc-skw-apercus:empty { display: none; }",
+    SK + " .dcc-skw-apercus > span { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: rgb(var(--dcc-filet-rvb) / .1); color: var(--dcc-t1); font-size: 12px; }",
+    SK + " .dcc-skw-apercus .dcc-skw-i { width: 14px; height: 14px; }",
+    SK + " #skw-row .dcc-skw-compteur { display: none; }",
+    SK + " .dcc-skw-anneau { display: inline-flex; align-items: center; gap: 6px; color: var(--dcc-t2); font: 12px var(--dcc-chiffres); font-variant-numeric: tabular-nums; }",
+    SK + " .dcc-skw-anneau svg { width: 22px; height: 22px; transform: rotate(-90deg); fill: none; stroke-width: 2.5; }",
+    SK + " .dcc-skw-anneau .fond { stroke: rgb(var(--dcc-filet-rvb) / .25); } " + SK + " .dcc-skw-anneau .arc { stroke: var(--dcc-acc); stroke-linecap: round; }",
+    SK + " .dcc-skw-anneau.dcc-pres .arc { stroke: var(--dcc-alerte); } " + SK + " .dcc-skw-anneau.dcc-plein .arc { stroke: var(--dcc-danger); } " + SK + " .dcc-skw-anneau.dcc-pres { color: var(--dcc-alerte); }",
+    SK + " .dcc-skw-aide { flex: 1; min-width: 0; margin: 0 10px; overflow: hidden; color: var(--dcc-t2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }",
+    SK + " #skw-send { height: 32px; padding: 0 16px; border-radius: 999px; }",
+    // Les notifications : une icône par sorte, le nom en gras, les j'aime groupés, Tout / Mentions
+    SK + " .dcc-skw-filtres { display: flex; gap: 6px; padding: 8px 14px; border-bottom: 1px solid rgb(var(--dcc-filet-rvb) / .1); }",
+    SK + " .dcc-skw-filtres > button { all: unset; height: 28px; padding: 0 12px; border-radius: 999px; background: rgb(var(--dcc-filet-rvb) / .08); color: var(--dcc-t2); font: 600 12.5px/28px 'Segoe UI', sans-serif; cursor: pointer; }",
+    SK + " .dcc-skw-filtres > button[aria-pressed='true'] { background: rgb(var(--dcc-acc-rvb) / .18); color: var(--dcc-acc); }",
+    SK + " .dcc-skw-filtres > button:focus-visible { outline: 2px solid var(--dcc-acc); outline-offset: 1px; }",
+    SK + " .skw-notif.dcc-skw-n { display: grid; grid-template-columns: 30px minmax(0, 1fr); column-gap: 10px; align-items: start; }",
+    SK + " .skw-notif.dcc-skw-n > :not(.dcc-skw-nico) { grid-column: 2; }",
+    SK + " .skw-notif.dcc-skw-cache, " + SK + " .skw-notif.dcc-skw-filtre { display: none; }",
+    SK + " .dcc-skw-nico { grid-row: 1 / span 2; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 999px; background: rgb(var(--dcc-acc-rvb) / .14); color: var(--dcc-acc); }",
+    SK + " .dcc-skw-nico .dcc-skw-i { width: 16px; height: 16px; }",
+    SK + " .dcc-skw-n-aime .dcc-skw-nico { background: rgb(228 138 168 / .14); color: #e48aa8; } " + SK + " .dcc-skw-n-aime .dcc-skw-nico .dcc-skw-i { fill: currentColor; }",
+    SK + " .dcc-skw-n-reponse .dcc-skw-nico { background: rgb(143 184 255 / .14); color: " + PRESENCE.proche + "; }",
+    SK + " .skw-notif b { color: var(--dcc-t1); font-weight: 600; } " + SK + " .skw-notif .skw-meta { margin-top: 2px; font-size: 12.5px; }",
+    SK + " .dcc-skw-vide { padding: 18px 14px; color: var(--dcc-t2); }",
+    // K6 : une place réservée (le fil ne saute plus), coins de 14 px ; deux images côte à côte dans un 16:9
+    SK + " .skw-media { margin: 8px 0 4px; }",
+    SK + " .skw-media.dcc-skw-image, " + SK + " .skw-media.dcc-skw-video { position: relative; box-sizing: border-box; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid rgb(var(--dcc-filet-rvb) / .16); border-radius: 14px; background: rgb(0 0 0 / .3); }",
+    SK + " .skw-media.dcc-skw-video { aspect-ratio: 16 / 9; }",
+    SK + " .skw-media.dcc-skw-duo { float: left; width: calc(50% - 3px); aspect-ratio: 8 / 9; } " + SK + " .skw-media.dcc-skw-duo + .skw-media.dcc-skw-duo { margin-left: 6px; }",
+    SK + " .skw-media.dcc-skw-image > img { width: 100%; height: 100%; max-height: none; object-fit: cover; border-radius: 0; }",
+    SK + " .skw-media.dcc-skw-image > .skw-meta { padding: 12px; }",
+    SK + " .dcc-skw-voile-bt { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 100%; padding: 12px; text-align: center; cursor: pointer;",
+    "  background: repeating-linear-gradient(135deg, rgb(255 255 255 / .03) 0 8px, transparent 8px 16px), rgb(0 0 0 / .35); color: var(--dcc-t1); font: 600 13px 'Segoe UI', sans-serif; }",
+    SK + " .dcc-skw-voile-bt > span { color: var(--dcc-t2); font-weight: 400; font-size: 12px; } " + SK + " .dcc-skw-voile-bt .dcc-skw-i { width: 22px; height: 22px; color: var(--dcc-t2); }",
+    SK + " .dcc-skw-voile-bt:hover { background-color: rgb(var(--dcc-acc-rvb) / .1); }",
+    SK + " .dcc-skw-voile-bt:focus-visible, " + SK + " .dcc-skw-carte-video:focus-visible { outline: 2px solid var(--dcc-acc); outline-offset: -3px; border-radius: 14px; }",
+    SK + " .dcc-skw-carte-video { all: unset; box-sizing: border-box; position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; cursor: pointer;",
+    "  background: radial-gradient(ellipse at 50% 40%, rgb(var(--dcc-acc-rvb) / .1), transparent 70%), #05080e; }",
+    SK + " .dcc-skw-rond { display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 50%; background: rgb(255 255 255 / .92); color: #0b1220; transition: transform var(--dcc-d-court, .15s); }",
+    SK + " .dcc-skw-carte-video:hover .dcc-skw-rond { transform: scale(1.06); } html[data-dcc-mouvement='aucun'] .dcc-skw-rond { transition: none; }",
+    SK + " .dcc-skw-rond .dcc-skw-i { width: 22px; height: 22px; margin-left: 3px; fill: currentColor; }",
+    SK + " .dcc-skw-puce { position: absolute; left: 10px; bottom: 10px; padding: 3px 8px; border-radius: 6px; background: rgb(0 0 0 / .65); color: #fff; font: 600 12px 'Segoe UI', sans-serif; }",
+    SK + " .dcc-skw-etat { display: none; align-items: center; gap: 8px; color: var(--dcc-t1); font: 600 13px 'Segoe UI', sans-serif; }",
+    SK + " .dcc-skw-carte-video.dcc-skw-joue .dcc-skw-rond { display: none; } " + SK + " .dcc-skw-carte-video.dcc-skw-joue .dcc-skw-etat { display: inline-flex; }",
+    // Le lecteur, collé en haut du fil : trois barres, « En lecture · site », un vrai bouton « Arrêter »
+    SK + " #skw-player { padding: 8px 10px 10px; }",
+    SK + " #skw-player iframe, " + SK + " #skw-player video { height: auto !important; max-height: none !important; aspect-ratio: 16 / 9; border-radius: 10px; }",
+    SK + " .skw-ptitle.dcc-skw-lecteur { gap: 8px; margin-bottom: 8px; color: var(--dcc-t1); font: 600 12.5px 'Segoe UI', sans-serif; }",
+    SK + " .skw-ptitle.dcc-skw-lecteur > span { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }",
+    SK + " .dcc-skw-arreter { display: inline-flex !important; align-items: center; gap: 6px; height: 30px; padding: 0 12px !important; border: 0; border-radius: 999px; background: rgb(var(--dcc-filet-rvb) / .12) !important;",
+    "  color: var(--dcc-t1) !important; font: 600 12.5px 'Segoe UI', sans-serif !important; cursor: pointer; } " + SK + " .dcc-skw-arreter:hover { background: rgb(var(--dcc-filet-rvb) / .22) !important; }",
+    SK + " .dcc-skw-arreter .dcc-skw-i { width: 14px; height: 14px; }",
+    ".dcc-skw-eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 13px; height: 12px; flex: none; }",
+    ".dcc-skw-eq > i { width: 3px; height: 60%; border-radius: 1px; background: var(--dcc-acc); animation: dcc-skw-eq .9s ease-in-out infinite alternate; }",
+    ".dcc-skw-eq > i:nth-child(2) { animation-delay: -.3s; height: 100%; } .dcc-skw-eq > i:nth-child(3) { animation-delay: -.6s; height: 40%; }",
+    "@keyframes dcc-skw-eq { from { height: 25%; } to { height: 100%; } }",
+    "@media (prefers-reduced-motion: reduce) { .dcc-skw-eq > i { animation: none; } } html[data-dcc-mouvement='aucun'] .dcc-skw-eq > i { animation: none; }",
+    // Panneau fermé, vidéo qui joue : les trois barres restent sur « Skwik », pour savoir d'où vient le son
+    SK + " #bandeau .dcc-skwik .dcc-skw-eq { display: none; height: 10px; } " + SK + " #bandeau .dcc-skwik.dcc-joue .dcc-skw-eq { display: inline-flex; }",
+    SK + " #bandeau .dcc-skwik.dcc-joue svg.dcc-ico { display: none; }",
+    SK + " .skw-link.dcc-skw-lien { color: var(--dcc-acc); text-decoration: none; } " + SK + " .skw-link.dcc-skw-lien:hover { text-decoration: underline; }",
+    SK + " .skw-link.dcc-skw-lien > b { font-weight: 600; } " + SK + " .skw-link.dcc-skw-lien > span { opacity: .75; }",
+    // K7 : la bulle d'une mention, sous « Skwik », 6 s (jamais en scène, en combat, en Ne pas déranger)
+    ".dcc-skw-bulle { position: fixed; z-index: calc(var(--dcc-z-palette) + 390); } .dcc-skw-bulle[hidden] { display: none; }",
+    ".dcc-skw-bulle-bt { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 260px; padding: 10px 12px; border: 1px solid rgb(var(--dcc-filet-rvb) / .3); border-radius: 12px;",
+    "  background: var(--dcc-menu); color: var(--dcc-t1); font: 13px/1.35 'Segoe UI', sans-serif; box-shadow: 0 14px 34px #000b; cursor: pointer; }",
+    ".dcc-skw-bulle-bt:hover { border-color: rgb(var(--dcc-acc-rvb) / .5); } .dcc-skw-bulle-bt:focus-visible { outline: 2px solid var(--dcc-acc); outline-offset: 2px; }",
+    ".dcc-skw-bulle-bt > span:last-child { display: flex; flex-direction: column; min-width: 0; } .dcc-skw-bulle-bt small { color: var(--dcc-t2); font-size: 12px; }",
+    ".dcc-skw-bulle .dcc-skw-nico { flex: none; }"
   ];
   var CSS_PASSE = [
     // Zone 1, le bandeau : les données (heure, crédits, pilules, alertes) en clair ; les menus du jeu en retrait, sans
@@ -10462,7 +10587,7 @@
   function placerSkwik() {
     if (!skwikBouton || !skwikBouton.isConnected || !skwikBouton.getClientRects().length) return;
     var b = skwikBouton.getBoundingClientRect(), v = {
-      "--dcc-skwik-y": Math.round(b.bottom + 6) + "px", "--dcc-skwik-x": Math.round(Math.max(8, Math.min(window.innerWidth - 388, b.right - 380))) + "px" };
+      "--dcc-skwik-y": Math.round(b.bottom + 6) + "px", "--dcc-skwik-x": Math.round(Math.max(8, Math.min(window.innerWidth - 408, b.right - 400))) + "px" };
     Object.keys(v).forEach(function (n) { if (racine.style.getPropertyValue(n) !== v[n]) racine.style.setProperty(n, v[n]); });
   }
   function ajouterNotifSkwik(type, titre, texte) {
@@ -10489,6 +10614,8 @@
     if (!skwikAccueilli()) {
       // Plus accueilli (jeu d'origine, ou Skwik a changé de forme) : son bouton retourne à sa place, dans la page
       if (r && skwikBouton && skwikBouton.contains(r.btn)) document.body.appendChild(r.btn);
+      if (r) deshabillerSkwik(r);
+      fermerBulleSkwik();
       skwikVu = null; skwikEtaitOuvert = false; return;
     }
     // L'étiquette au bandeau, après la cloche. Elle n'est qu'une image (aria-hidden) : le bouton est celui de Skwik, rangé
@@ -10500,7 +10627,7 @@
       skwikBouton.setAttribute("aria-hidden", "true");
       var ico = icone(ICONES.bulles); ico.setAttribute("class", "dcc-ico");
       skwikCompte = el("b");
-      skwikBouton.append(ico, el("span", null, "Skwik"), skwikCompte);
+      skwikBouton.append(ico, barresSkwik(), el("span", null, "Skwik"), skwikCompte);
       skwikBouton.addEventListener("click", function (e) { e.stopPropagation(); });
       p.appendChild(skwikBouton);
     } else if (p && cloche && cloche.parentNode === p && skwikBouton.previousElementSibling !== cloche) p.insertBefore(skwikBouton, cloche.nextSibling);
@@ -10510,20 +10637,27 @@
     if (ouvert) placerSkwik();
     if (ouvert && !skwikEtaitOuvert) animer(r.pan, [{ opacity: 0, translate: "0 -6px", offset: 0 }], MV.court);
     skwikEtaitOuvert = ouvert;
-    // Ce qui est arrivé depuis la dernière lecture : une mention sonne et entre dans la cloche ; une réponse ou un j'aime y
-    // entre sans son ; un nouveau skwik d'un autre ne fait que le compte du bouton. La première lecture ne dit rien
+    // Ce qui est arrivé depuis la dernière lecture, par paliers (lot K7) :
+    // - une mention est notable : la cloche, le pépiement et la bulle sous « Skwik » (6 s) ;
+    // - une réponse ou un j'aime est ambiant : la cloche (et son point), sans son ;
+    // - les nouveaux skwiks des autres sont ambiants : une seule ligne de la cloche, refaite à chaque fois, sans le point.
+    // En scène, en combat ou en Ne pas déranger, tout passe ambiant : ni son ni bulle, le compte et la cloche gardent tout.
+    // La première lecture ne dit rien
     if (skwikVu) {
-      var muet = modesCats.skwik === "muette";
+      var muet = modesCats.skwik === "muette", calme = npd || enScene() || enCombat;
       if (c.mentions > skwikVu.mentions) {
         var dm = c.mentions - skwikVu.mentions;
         ajouterNotifSkwik("skwik-mention", "Skwik : " + dm + (dm > 1 ? " mentions" : " mention"), "On te cite. Ouvre Skwik pour lire.");
-        if (sons && !muet) sons.jouer("skwik");
+        if (sons && !muet && !calme) sons.jouer("skwik");
+        if (!muet && !calme && !ouvert && !pause) bulleSkwik(dm);
       }
       if (c.reponses > skwikVu.reponses) {
         var dr = c.reponses - skwikVu.reponses;
         ajouterNotifSkwik("skwik-reponse", "Skwik : " + dr + (dr > 1 ? " réponses ou j'aime" : " réponse ou j'aime"), "Sur tes skwiks ou tes commentaires.");
       }
+      if (c.nouveaux > skwikVu.nouveaux) noterNouveauxSkwik(c.nouveaux);
     }
+    if (ouvert || pause) fermerBulleSkwik();
     skwikVu = c;
     var nb = !ouvert && !pause && c.total ? String(c.total) : "";
     if (skwikCompte.textContent !== nb) skwikCompte.textContent = nb;
@@ -10531,6 +10665,8 @@
     if (skwikBouton.title !== etiquette) skwikBouton.title = etiquette;
     skwikBouton.classList.toggle("dcc-ouvert", ouvert);
     skwikBouton.classList.toggle("dcc-pause", pause);
+    habillerSkwik(r);
+    skwikBouton.classList.toggle("dcc-joue", !ouvert && lectureSkwik(r));
     if (!skwikEcoute) {
       skwikEcoute = true;
       window.addEventListener("resize", function () { var q = skwikRepere(); if (skwikAccueilli() && skwikOuvert(q)) placerSkwik(); });
@@ -10539,14 +10675,488 @@
   // Une ligne Skwik de la cloche : la liste se ferme, le focus va au bouton de Skwik (s'il en est un vrai : un <button>
   // prend Entrée) et l'étiquette s'allume un instant.
   // Ouvrir reste ton geste (Entrée ou un clic) : DC Confort ne clique pas pour toi
+  // (v0.143.0) Un appel chasse le précédent : son minuteur n'éteint plus l'étiquette rallumée entre-temps
+  var skwikMinuterieAppel = null;
   function montrerSkwik() {
     var r = skwikRepere();
     if (!r || !skwikBouton || skwikEnPause(r)) return;
     if (!skwikOuvert(r)) r.btn.focus();
+    clearTimeout(skwikMinuterieAppel);
     skwikBouton.classList.remove("dcc-appel");
     void skwikBouton.offsetWidth;
     skwikBouton.classList.add("dcc-appel");
-    setTimeout(function () { if (skwikBouton) skwikBouton.classList.remove("dcc-appel"); }, 1600);
+    skwikMinuterieAppel = setTimeout(function () { if (skwikBouton) skwikBouton.classList.remove("dcc-appel"); }, 1600);
+  }
+
+  // ---------- Lots K5, K6, K7 (03/12/2026, v0.143.0) : lire comme un fil, les médias, les notifications en jeu ----------
+  // (PROPOSITIONS-SKWIK-V2-2026-12-03.md). Les mêmes règles : rien n'est demandé au serveur, aucune image chargée ni vidéo
+  // lancée par DC Confort, aucun clic à ta place. Il habille les boutons de Skwik (une icône et un chiffre à la place de
+  // l'emoji), les range (actions alignées, menu « ⋯ »), et n'ajoute que des boutons qui agissent sur son propre affichage :
+  // « Voir les N autres réponses », « ↑ N nouveaux skwiks », Tout / Mentions. Skwik refait son fil à chaque lecture
+  // (panneau ouvert) : chaque carte refaite est habillée de nouveau, une seule fois (data-dcc-skw).
+  var ICONES_SKW = {
+    coeur: [["path", { d: "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" }]],
+    bulle: [["path", { d: "M7.9 20A9 9 0 1 0 4 16.1L2 22Z" }]],
+    repondre: [["polyline", { points: "9 17 4 12 9 7" }], ["path", { d: "M20 18v-2a4 4 0 0 0-4-4H4" }]],
+    lecture: [["polygon", { points: "6 3 20 12 6 21 6 3" }]],
+    forum: [["path", { d: "M15 3h6v6" }], ["path", { d: "M10 14 21 3" }], ["path", { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" }]],
+    poubelle: [["path", { d: "M3 6h18" }], ["path", { d: "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" }], ["path", { d: "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" }]],
+    haut: [["path", { d: "m5 12 7-7 7 7" }], ["path", { d: "M12 19V5" }]],
+    gauche: [["path", { d: "m12 19-7-7 7-7" }], ["path", { d: "M19 12H5" }]],
+    image: [["rect", { width: 18, height: 18, x: 3, y: 3, rx: 2 }], ["circle", { cx: 9, cy: 9, r: 2 }], ["path", { d: "m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21" }]],
+    video: [["path", { d: "m16 13 5.22 3.48a.5.5 0 0 0 .78-.42V7.87a.5.5 0 0 0-.75-.43L16 10.5" }], ["rect", { x: 2, y: 6, width: 14, height: 12, rx: 2 }]],
+    lien: [["path", { d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" }], ["path", { d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" }]],
+    arobase: [["circle", { cx: 12, cy: 12, r: 4 }], ["path", { d: "M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" }]]
+  };
+  function iconeSkw(nom) { var s = icone(ICONES_SKW[nom] || ICONES[nom]); s.setAttribute("class", "dcc-skw-i"); return s; }
+  function barresSkwik() { var e = el("span", "dcc-skw-eq"); e.setAttribute("aria-hidden", "true"); e.append(el("i"), el("i"), el("i")); return e; }
+  var skwikObsFil = null, skwikObsLecteur = null, skwikFilSuivi = null, skwikDeplies = Object.create(null), skwikFiltre = "tout", skwikJoue = "", skwikMaxVu = null,
+    skwikAncre = null, skwikBulle = null, skwikMinuterieBulle = null, skwikEcouteMenus = false;
+  function nombreDe(t) { var m = /\d+/.exec(t || ""); return m && m[0] !== "0" ? m[0] : ""; }
+  function hoteDe(t) { var m = /\(([^()]+)\)\s*$/.exec(t || ""); return m ? m[1].replace(/^www\./, "") : ""; }
+  // Le fil est-il sur les notifications ? Skwik souligne alors sa cloche (bordure basse posée sur l'élément)
+  function vueNotifsSkwik(pan) { var c = pan.querySelector("#skw-tools > span[data-dcc-skw='notifs']"); return !!(c && c.style.borderBottom); }
+  // Une vidéo joue : son lecteur est affiché et tient un iframe ou une vidéo
+  function lectureSkwik(r) { var pl = r && r.pan.querySelector("#skw-player"); return !!(pl && pl.style.display !== "none" && pl.querySelector("iframe, video")); }
+
+  function habillerSkwik(r) {
+    if (!r || !skwikAccueilli()) return;
+    var fil = r.pan.querySelector("#skw-feed"), lecteur = r.pan.querySelector("#skw-player");
+    // Son fil refait, son lecteur changé : habillés aussitôt (ses changements seulement, pas les nôtres)
+    if (fil && skwikFilSuivi !== fil) {
+      skwikFilSuivi = fil;
+      if (skwikObsFil) skwikObsFil.disconnect();
+      if (skwikObsLecteur) skwikObsLecteur.disconnect();
+      var refaire = function (ms) { if (ms.every(deNous)) return; etape("skwik", majSkwik); };
+      skwikObsFil = new MutationObserver(refaire);
+      skwikObsFil.observe(fil, { childList: true });
+      if (lecteur) {
+        skwikObsLecteur = new MutationObserver(refaire);
+        skwikObsLecteur.observe(lecteur, { childList: true, attributes: true, attributeFilter: ["style"] });
+      }
+      fil.addEventListener("scroll", function () { majAncreSkwik(skwikRepere()); }, { passive: true });
+    }
+    habillerTeteSkwik(r.pan);
+    habillerSaisieSkwik(r.pan);
+    if (fil) {
+      if (vueNotifsSkwik(r.pan)) habillerNotifsSkwik(fil);
+      else Array.prototype.forEach.call(fil.querySelectorAll(":scope > .skw-card:not([data-dcc-skw])"), habillerCarteSkwik);
+    }
+    if (lecteur) habillerLecteurSkwik(lecteur, fil);
+    majAncreSkwik(r);
+    if (!skwikEcouteMenus) {
+      skwikEcouteMenus = true;
+      // Un menu « ⋯ » ouvert se ferme d'un clic ailleurs ou d'Échap
+      document.addEventListener("pointerdown", function (e) {
+        Array.prototype.forEach.call(document.querySelectorAll("#skw-panel details.dcc-skw-plus[open]"), function (d) { if (!d.contains(e.target)) d.open = false; });
+      }, true);
+      document.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape") return;
+        var d = document.querySelector("#skw-panel details.dcc-skw-plus[open]");
+        if (d) { d.open = false; var s = d.querySelector("summary"); if (s) s.focus(); }
+      }, true);
+    }
+  }
+
+  // En-tête : les emoji 🔔 🗨 ⚙ ✕ deviennent des icônes avec leur nom ; la cloche devient l'onglet « Notifications »
+  // (ou « Fil » pour revenir). Le texte d'origine est gardé pour le rendre si DC Confort cesse d'accueillir Skwik
+  function habillerTeteSkwik(pan) {
+    var outils = pan.querySelector("#skw-tools");
+    if (!outils) return;
+    Array.prototype.forEach.call(outils.children, function (s) {
+      if (s.tagName !== "SPAN") return;
+      if (!s.hasAttribute("data-dcc-skw")) {
+        var t = s.getAttribute("title") || "", x = s.textContent.trim();
+        var sorte = /notif/i.test(t) ? "notifs" : /plier/i.test(t) ? "plier" : /glage|profil/i.test(t) ? "reglages" : x === "✕" ? "fermer" : "";
+        if (!sorte) return;
+        s.setAttribute("data-dcc-skw", sorte);
+        s.setAttribute("data-dcc-texte", s.textContent);
+        if (s.hasAttribute("title")) s.setAttribute("data-dcc-titre", s.getAttribute("title"));
+        if (sorte === "fermer") s.title = "Fermer";
+        if (sorte === "plier") s.title = "Plier ou déplier toutes les réponses";
+        if (sorte === "reglages") s.title = "Profil et réglages de Skwik";
+        if (sorte !== "notifs") { s.textContent = ""; s.appendChild(iconeSkw(sorte === "fermer" ? "croix" : sorte === "plier" ? "bulles" : "curseurs")); }
+      }
+      if (s.getAttribute("data-dcc-skw") === "notifs") {
+        var vue = s.style.borderBottom ? "notifs" : "fil";
+        if (s.getAttribute("data-dcc-vue") === vue) return;
+        s.setAttribute("data-dcc-vue", vue);
+        s.classList.add("dcc-skw-onglet");
+        s.classList.toggle("dcc-actif", vue === "notifs");
+        s.title = vue === "notifs" ? "Revenir au fil" : "Notifications : mentions, réponses, j'aime";
+        s.textContent = "";
+        s.append(iconeSkw(vue === "notifs" ? "gauche" : "cloche"), el("span", null, vue === "notifs" ? "Fil" : "Notifications"));
+      }
+    });
+  }
+
+  // La saisie : repliée sur une ligne tant qu'elle est vide et sans le focus ; ouverte, « En tant que … », l'anneau qui se
+  // remplit près de la limite, l'aide (@ et Ctrl+Entrée, que Skwik gère lui-même) et l'aperçu de ce qui s'affichera
+  function habillerSaisieSkwik(pan) {
+    var comp = pan.querySelector("#skw-compose"), txt = comp && comp.querySelector("#skw-text"), ligne = comp && comp.querySelector("#skw-row");
+    if (!txt || !ligne) return;
+    if (!comp.hasAttribute("data-dcc-skw")) {
+      comp.setAttribute("data-dcc-skw", "1");
+      var qui = el("div", "dcc-skw-qui"), apercus = el("div", "dcc-skw-apercus"), anneau = el("span", "dcc-skw-anneau"), aide = el("span", "dcc-skw-aide", "@nom pour mentionner · Ctrl+Entrée publie");
+      var rond = icone([["circle", { cx: 12, cy: 12, r: 9, "class": "fond" }], ["circle", { cx: 12, cy: 12, r: 9, "class": "arc", "stroke-dasharray": "56.55", "stroke-dashoffset": "56.55" }]]);
+      anneau.append(rond, el("span"));
+      comp.insertBefore(qui, comp.firstChild);
+      txt.after(apercus);
+      var compteur = ligne.querySelector(":scope > span");
+      if (compteur) compteur.classList.add("dcc-skw-compteur");
+      ligne.insertBefore(anneau, ligne.firstChild);
+      var envoi = ligne.querySelector("#skw-send");
+      ligne.insertBefore(aide, envoi || null);
+      var maj = function () { majSaisieSkwik(comp); };
+      txt.addEventListener("input", maj);
+      comp.addEventListener("focusin", maj);
+      comp.addEventListener("focusout", function () { setTimeout(maj, 0); });
+    }
+    majSaisieSkwik(comp);
+  }
+  function majSaisieSkwik(comp) {
+    var txt = comp.querySelector("#skw-text");
+    if (!txt) return;
+    var cite = comp.querySelector("#skw-quote"), citant = !!(cite && cite.style.display && cite.style.display !== "none");
+    comp.classList.toggle("dcc-skw-replie", !txt.value && !citant && !comp.contains(document.activeElement));
+    // Qui publie : le profil actif de ses réglages (« 1. Rose »), sinon le pseudo du jeu
+    var qui = comp.querySelector(".dcc-skw-qui"), opt = document.querySelector("#skw-settings select option:checked"), pseudo = document.getElementById("txt_pseudo");
+    var nom = opt ? opt.textContent.replace(/^\d+\.\s*/, "") : "";
+    if (!nom || /pseudo du jeu/.test(nom)) nom = pseudo ? pseudo.textContent.trim() : "";
+    if (qui && qui.getAttribute("data-nom") !== nom) { qui.setAttribute("data-nom", nom); qui.textContent = nom ? "En tant que " : ""; if (nom) qui.appendChild(el("b", null, nom)); }
+    var max = txt.maxLength > 0 ? txt.maxLength : 400, n = txt.value.length, part = Math.min(1, n / max), anneau = comp.querySelector(".dcc-skw-anneau");
+    if (anneau) {
+      anneau.querySelector(".arc").setAttribute("stroke-dashoffset", (56.55 * (1 - part)).toFixed(2));
+      anneau.classList.toggle("dcc-pres", part >= .8 && part < 1);
+      anneau.classList.toggle("dcc-plein", part >= 1);
+      var reste = max - n, dit = reste <= 40 ? String(reste) : "";
+      if (anneau.lastChild.textContent !== dit) anneau.lastChild.textContent = dit;
+      anneau.title = n + " sur " + max + " caractères";
+    }
+    // L'aperçu : lu dans ce que tu tapes, jusqu'à 3 médias, comme Skwik les montrera
+    var apercus = comp.querySelector(".dcc-skw-apercus"), adresses = (txt.value.match(/https?:\/\/[^\s<>"]+/g) || []).slice(0, 3), cle = adresses.join(" ");
+    if (apercus && apercus.getAttribute("data-cle") !== cle) {
+      apercus.setAttribute("data-cle", cle);
+      apercus.textContent = "";
+      adresses.forEach(function (u) {
+        var hote = ""; try { hote = new URL(u).host.replace(/^www\./, ""); } catch (e) { return; }
+        var sorte = /\.(png|jpe?g|gif|webp|avif)([?#]|$)/i.test(u) ? ["image", "Image"] : /\.(mp4|webm|ogv)([?#]|$)/i.test(u) || /(youtube\.com\/(watch|shorts)|youtu\.be\/)/i.test(u) ? ["video", "Vidéo"] : ["lien", "Lien"];
+        var puce = el("span"); puce.append(iconeSkw(sorte[0]), el("span", null, sorte[1] + " · " + hote));
+        apercus.appendChild(puce);
+      });
+    }
+  }
+
+  // Une carte : la ligne de l'auteur, le menu « ⋯ », les actions alignées, les réponses repliées, les médias, les liens
+  function habillerCarteSkwik(carte) {
+    carte.setAttribute("data-dcc-skw", "1");
+    var corps = carte.querySelector(":scope > .skw-main");
+    if (!corps) return;
+    var meta = corps.querySelector(":scope > .skw-meta");
+    if (meta) habillerMetaSkwik(meta);
+    var b = {};
+    Array.prototype.forEach.call(corps.children, function (x) {
+      if (x.tagName !== "BUTTON") return;
+      var t = x.getAttribute("title") || "";
+      if (/commentaires/i.test(t)) b.com = x; else if (/^R[ée]pondre/.test(t)) b.rep = x; else if (/^Citer/.test(t)) b.cit = x; else if (x.classList.contains("skw-like")) b.aime = x;
+    });
+    var premier = b.aime || b.com || b.rep || b.cit;
+    if (premier) {
+      var barre = el("div", "dcc-skw-actions");
+      corps.insertBefore(barre, premier);
+      [["com", "bulle", "Réponses"], ["rep", "repondre", "Répondre"], ["cit", "citer", "Citer"], ["aime", "coeur", "J'aime"]].forEach(function (a) {
+        if (!b[a[0]]) return;
+        habillerActionSkwik(b[a[0]], a[0], a[1], a[2]);
+        barre.appendChild(b[a[0]]);
+      });
+    }
+    // Les réponses : la première (et les nouvelles), puis « Voir les N autres réponses »
+    var coms = corps.querySelectorAll(":scope > .skw-com"), num = carte.getAttribute("data-n") || "";
+    Array.prototype.forEach.call(coms, function (c) {
+      var m = c.querySelector(":scope > .skw-cmeta"), a = c.querySelector(":scope > .skw-like");
+      if (m) habillerMetaSkwik(m);
+      if (a) habillerActionSkwik(a, "aime", "coeur", "J'aime");
+    });
+    if (coms.length > 2 && !skwikDeplies[num]) {
+      var caches = [];
+      for (var i = 1; i < coms.length; i++) if (!coms[i].classList.contains("skw-new")) { coms[i].classList.add("dcc-skw-cache"); caches.push(coms[i]); }
+      if (caches.length) {
+        var voir = el("button", "dcc-skw-voir", caches.length > 1 ? "Voir les " + caches.length + " autres réponses" : "Voir 1 autre réponse");
+        voir.type = "button";
+        voir.addEventListener("click", function () {
+          skwikDeplies[num] = true;
+          caches.forEach(function (c) { c.classList.remove("dcc-skw-cache"); });
+          var suivant = caches[0];
+          voir.remove();
+          var cible = suivant && suivant.querySelector(".skw-like, .skw-name");
+          if (cible && cible.focus) cible.focus();
+        });
+        coms[0].after(voir);
+      }
+    }
+    habillerMediasSkwik(corps);
+    Array.prototype.forEach.call(carte.querySelectorAll("a.skw-link:not(.dcc-skw-lien)"), habillerLienSkwik);
+  }
+  // « nom @pseudo · date · #417 » : le nom et l'heure en clair, le numéro au survol ; ✎ 🗑 ↗ et EDC dans le menu « ⋯ »
+  function habillerMetaSkwik(meta) {
+    if (meta.hasAttribute("data-dcc-skw")) return;
+    meta.setAttribute("data-dcc-skw", "1");
+    var menu = [];
+    Array.prototype.slice.call(meta.childNodes).forEach(function (n) {
+      if (n.nodeType === 3) {
+        if (n.textContent.indexOf("·") < 0) return;
+        var parts = n.textContent.split("·").map(function (p) { return p.trim(); }).filter(Boolean);
+        var no = parts.filter(function (p) { return /^#\d+$/.test(p); })[0], date = parts.filter(function (p) { return !/^#\d+$/.test(p); }).join(" · ");
+        var d = el("span", "dcc-skw-date", date ? "· " + date : "");
+        if (no || date) d.title = (no ? "Message n° " + no.slice(1) : "") + (no && date ? " · " : "") + date;
+        n.replaceWith(d);
+      } else if (n.nodeType === 1 && n.classList.contains("skw-act")) menu.push(n);
+    });
+    if (!menu.length) return;
+    var det = el("details", "dcc-skw-plus"), som = el("summary"), liste = el("div", "dcc-skw-menu");
+    som.title = "Plus d'actions"; som.setAttribute("aria-label", "Plus d'actions");
+    som.appendChild(iconeSkw("points"));
+    menu.forEach(function (x) {
+      var t = x.textContent.trim(), sorte = t === "✎" ? ["crayon", "Modifier"] : t === "🗑" ? ["poubelle", "Supprimer…"] : t === "↗" ? ["forum", "Voir sur le forum"] : /^EDC$/i.test(t) ? ["livre", "Son EDC"] : null;
+      if (!sorte) return;
+      x.textContent = "";
+      x.append(iconeSkw(sorte[0]), el("span", null, sorte[1]));
+      if (t === "🗑") x.classList.add("dcc-skw-danger");
+      liste.appendChild(x);
+    });
+    // Le geste fait (après Skwik : son clic passe d'abord), le menu se referme
+    liste.addEventListener("click", function () { det.open = false; });
+    det.append(som, liste);
+    meta.appendChild(det);
+  }
+  // Un bouton de Skwik : son emoji devient l'icône, son chiffre reste (rien à zéro), son nom reste au survol
+  function habillerActionSkwik(x, sorte, ico, nom) {
+    if (x.hasAttribute("data-dcc-skw")) return;
+    var t = x.textContent, n = nombreDe(t);
+    x.setAttribute("data-dcc-skw", sorte);
+    x.classList.add("dcc-skw-" + sorte);
+    x.textContent = "";
+    x.append(iconeSkw(ico), el("span", "dcc-skw-n", n));
+    x.setAttribute("aria-label", nom + (n ? " (" + n + ")" : "") + (sorte === "aime" && x.classList.contains("on") ? ", aimé" : ""));
+    if (sorte === "com" && n) x.setAttribute("aria-expanded", String(/▾/.test(t)));
+  }
+  // K6 : chaque média a sa place avant d'arriver. Une vidéo est une carte (son bouton « ▶ Lire », habillé) ; une image d'un
+  // autre site reste voilée, avec la raison (son bouton « Afficher l'image », habillé). Pas de vignette : elle viendrait
+  // d'un autre serveur
+  function habillerMediasSkwik(corps) {
+    var images = [];
+    Array.prototype.forEach.call(corps.querySelectorAll(":scope > .skw-media"), function (boite) {
+      var bt = boite.querySelector(":scope > .skw-mediabtn"), t = bt ? bt.textContent.trim() : "";
+      if (bt && /^▶/.test(t)) {
+        boite.classList.add("dcc-skw-video");
+        var hote = hoteDe(t), yt = /YouTube/i.test(t);
+        bt.setAttribute("data-dcc-cle", t);
+        bt.classList.add("dcc-skw-carte-video");
+        bt.textContent = "";
+        var rond = el("span", "dcc-skw-rond"), etat = el("span", "dcc-skw-etat");
+        rond.appendChild(iconeSkw("lecture"));
+        etat.append(barresSkwik(), el("span", null, "En lecture en haut du fil"));
+        bt.append(rond, el("span", "dcc-skw-puce", "Vidéo · " + hote), etat);
+        bt.setAttribute("aria-label", (yt ? "Lire la vidéo YouTube" : "Lire la vidéo") + " (" + hote + ") : elle se lance en haut du fil");
+        // Ton clic lance la vidéo (par Skwik) ; DC Confort note seulement laquelle, pour la marquer « En lecture »
+        bt.addEventListener("click", function () { skwikJoue = t; });
+        return;
+      }
+      if (bt) {
+        boite.classList.add("dcc-skw-image");
+        var h = hoteDe(t);
+        bt.classList.add("dcc-skw-voile-bt");
+        bt.textContent = "";
+        bt.append(iconeSkw("image"), el("b", null, "Afficher l'image"), el("span", null, "L'afficher contacte " + (h || "ce site")));
+        bt.setAttribute("aria-label", "Afficher l'image de " + (h || "ce site") + " (l'afficher contacte ce site)");
+        images.push(boite);
+      } else if (boite.querySelector(":scope > img")) { boite.classList.add("dcc-skw-image"); images.push(boite); }
+    });
+    if (images.length >= 2) images.forEach(function (b) { b.classList.add("dcc-skw-duo"); });
+  }
+  // Un lien : le nom du site en clair, l'adresse raccourcie au milieu (l'adresse entière reste au survol, par Skwik)
+  function habillerLienSkwik(a) {
+    var u; try { u = new URL(a.href); } catch (e) { return; }
+    var reste = (u.pathname === "/" ? "" : u.pathname) + u.search;
+    if (reste.length > 28) reste = reste.slice(0, 14) + "…" + reste.slice(-10);
+    a.classList.add("dcc-skw-lien");
+    a.textContent = "";
+    a.append(el("b", null, u.host.replace(/^www\./, "")), el("span", null, reste));
+  }
+  // Le lecteur : trois barres, « En lecture · site », un vrai bouton « Arrêter » (le ✕ de Skwik) ; la carte de la vidéo
+  // lancée dit « En lecture en haut du fil »
+  function habillerLecteurSkwik(pl, fil) {
+    var joue = lectureSkwik({ pan: pl.parentNode || pl });
+    var tete = pl.querySelector(":scope > .skw-ptitle");
+    if (tete && !tete.hasAttribute("data-dcc-skw")) {
+      tete.setAttribute("data-dcc-skw", "1");
+      tete.classList.add("dcc-skw-lecteur");
+      var s = tete.querySelector(":scope > span"), x = tete.querySelector(":scope > button");
+      if (s) { var hote = s.textContent.replace(/^▶\s*/, "").trim().replace(/^www\./, ""); s.textContent = ""; s.append(barresSkwik(), el("span", null, "En lecture · " + hote)); }
+      if (x) { x.classList.add("dcc-skw-arreter"); x.textContent = ""; x.append(iconeSkw("croix"), el("span", null, "Arrêter")); x.setAttribute("aria-label", "Arrêter la vidéo et fermer le lecteur"); }
+    }
+    if (!joue) skwikJoue = "";
+    if (fil) Array.prototype.forEach.call(fil.querySelectorAll(".dcc-skw-carte-video"), function (b) {
+      var oui = joue && !!skwikJoue && b.getAttribute("data-dcc-cle") === skwikJoue;
+      if (b.classList.contains("dcc-skw-joue") !== oui) b.classList.toggle("dcc-skw-joue", oui);
+    });
+  }
+  // Les notifications de Skwik : une icône par sorte, le nom en gras, les j'aime qui se suivent sur le même skwik groupés,
+  // et Tout / Mentions (un filtre de l'affichage)
+  function habillerNotifsSkwik(fil) {
+    var lignes = fil.querySelectorAll(":scope > .skw-notif");
+    if (lignes.length && !fil.querySelector(":scope > .dcc-skw-filtres")) {
+      var barre = el("div", "dcc-skw-filtres");
+      barre.setAttribute("role", "group"); barre.setAttribute("aria-label", "Montrer");
+      [["tout", "Tout"], ["mentions", "Mentions"]].forEach(function (f) {
+        var bt = el("button", null, f[1]); bt.type = "button";
+        bt.setAttribute("data-filtre", f[0]);
+        bt.addEventListener("click", function () { skwikFiltre = f[0]; filtrerNotifsSkwik(fil); });
+        barre.appendChild(bt);
+      });
+      fil.insertBefore(barre, fil.firstChild);
+    }
+    var tete = null;
+    Array.prototype.forEach.call(lignes, function (l) {
+      if (l.hasAttribute("data-dcc-skw")) { tete = l.classList.contains("dcc-skw-cache") ? tete : l; return; }
+      var lab = l.firstElementChild, m = lab && /^(❤|💬|@)\s*(.+?)\s+(a aimé|a répondu|t'a mentionné)(.*)$/.exec(lab.textContent.trim());
+      l.setAttribute("data-dcc-skw", m ? (m[1] === "❤" ? "aime" : m[1] === "💬" ? "reponse" : "mention") : "autre");
+      if (!m) { tete = null; return; }
+      var sorte = l.getAttribute("data-dcc-skw"), extrait = l.querySelector(".skw-meta"), cle = extrait ? extrait.textContent : "";
+      l.classList.add("dcc-skw-n", "dcc-skw-n-" + sorte);
+      l.setAttribute("data-qui", m[2]); l.setAttribute("data-quoi", m[3] + m[4]); l.setAttribute("data-cle", cle);
+      // Le même j'aime que la ligne d'avant (même skwik) : il rejoint son groupe
+      if (sorte === "aime" && tete && tete.getAttribute("data-dcc-skw") === "aime" && tete.getAttribute("data-cle") === cle) {
+        l.classList.add("dcc-skw-cache");
+        tete.setAttribute("data-autres", (tete.getAttribute("data-autres") ? tete.getAttribute("data-autres") + "\n" : "") + m[2]);
+        ecrireLigneNotifSkwik(tete);
+        return;
+      }
+      tete = l;
+      var ico = el("span", "dcc-skw-nico");
+      ico.appendChild(iconeSkw(sorte === "aime" ? "coeur" : sorte === "reponse" ? "repondre" : "arobase"));
+      l.insertBefore(ico, lab);
+      ecrireLigneNotifSkwik(l);
+    });
+    filtrerNotifsSkwik(fil);
+  }
+  function ecrireLigneNotifSkwik(l) {
+    var lab = l.querySelector(":scope > div:not(.dcc-skw-nico)"), noms = [l.getAttribute("data-qui")].concat((l.getAttribute("data-autres") || "").split("\n").filter(Boolean));
+    var quoi = l.getAttribute("data-quoi") || "";
+    if (!lab) return;
+    lab.textContent = "";
+    if (noms.length === 1) { lab.append(el("b", null, noms[0]), " " + quoi); return; }
+    var montres = noms.length > 3 ? noms.slice(0, 2) : noms.slice(0, -1);
+    montres.forEach(function (n, i) { if (i) lab.append(", "); lab.appendChild(el("b", null, n)); });
+    lab.append(noms.length > 3 ? " et " + (noms.length - 2) + " autres " : " et ");
+    if (noms.length <= 3) lab.append(el("b", null, noms[noms.length - 1]), " ");
+    lab.append(quoi.replace(/^a aimé/, "ont aimé"));
+  }
+  function filtrerNotifsSkwik(fil) {
+    var vues = 0;
+    Array.prototype.forEach.call(fil.querySelectorAll(":scope > .skw-notif"), function (l) {
+      var cache = skwikFiltre === "mentions" && l.getAttribute("data-dcc-skw") !== "mention";
+      if (l.classList.contains("dcc-skw-filtre") !== cache) l.classList.toggle("dcc-skw-filtre", cache);
+      if (!cache && !l.classList.contains("dcc-skw-cache")) vues++;
+    });
+    Array.prototype.forEach.call(fil.querySelectorAll(":scope > .dcc-skw-filtres > button"), function (b) {
+      var oui = String(b.getAttribute("data-filtre") === skwikFiltre);
+      if (b.getAttribute("aria-pressed") !== oui) b.setAttribute("aria-pressed", oui);
+    });
+    var vide = fil.querySelector(":scope > .dcc-skw-vide");
+    if (!vues && skwikFiltre === "mentions" && fil.querySelector(":scope > .skw-notif")) { if (!vide) fil.appendChild(el("div", "dcc-skw-vide", "Aucune mention pour le moment.")); }
+    else if (vide) vide.remove();
+  }
+  // « ↑ N nouveaux skwiks » : les cartes arrivées au-dessus pendant que tu lisais plus bas. Son clic remonte le fil
+  function majAncreSkwik(r) {
+    var fil = r && r.pan.querySelector("#skw-feed");
+    if (!fil || !skwikAccueilli()) return;
+    if (!skwikAncre) {
+      skwikAncre = el("button", "dcc-skw-ancre");
+      skwikAncre.type = "button"; skwikAncre.hidden = true;
+      skwikAncre.addEventListener("click", function () {
+        var f = document.getElementById("skw-feed");
+        if (f) f.scrollTo({ top: 0, behavior: mouvementPermis() ? "smooth" : "auto" });
+        skwikAncre.hidden = true;
+      });
+    }
+    if (skwikAncre.parentNode !== r.pan) r.pan.appendChild(skwikAncre);
+    var max = 0;
+    if (!vueNotifsSkwik(r.pan)) Array.prototype.forEach.call(fil.querySelectorAll(":scope > .skw-card[data-n]"), function (c) { max = Math.max(max, parseInt(c.getAttribute("data-n"), 10) || 0); });
+    if (skwikMaxVu === null || fil.scrollTop <= 80) skwikMaxVu = Math.max(skwikMaxVu || 0, max);
+    var n = 0;
+    if (fil.scrollTop > 80) Array.prototype.forEach.call(fil.querySelectorAll(":scope > .skw-card[data-n]"), function (c) { if ((parseInt(c.getAttribute("data-n"), 10) || 0) > skwikMaxVu) n++; });
+    var dit = n > 1 ? n + " nouveaux skwiks" : "1 nouveau skwik";
+    if (n && skwikAncre.getAttribute("data-dit") !== dit) {
+      skwikAncre.setAttribute("data-dit", dit);
+      skwikAncre.textContent = "";
+      skwikAncre.append(iconeSkw("haut"), el("span", null, dit));
+    }
+    if (n) skwikAncre.style.top = (fil.offsetTop + 8) + "px";
+    if (skwikAncre.hidden !== !n) skwikAncre.hidden = !n;
+  }
+  // DC Confort n'accueille plus Skwik : l'en-tête et la saisie reprennent leur forme ; le fil, lui, sera refait par Skwik
+  function deshabillerSkwik(r) {
+    Array.prototype.forEach.call(r.pan.querySelectorAll("#skw-tools > span[data-dcc-skw]"), function (s) {
+      s.textContent = s.getAttribute("data-dcc-texte") || "";
+      if (s.hasAttribute("data-dcc-titre")) s.title = s.getAttribute("data-dcc-titre"); else s.removeAttribute("title");
+      ["data-dcc-skw", "data-dcc-texte", "data-dcc-titre", "data-dcc-vue"].forEach(function (a) { s.removeAttribute(a); });
+      s.classList.remove("dcc-skw-onglet", "dcc-actif");
+    });
+    var comp = r.pan.querySelector("#skw-compose[data-dcc-skw]");
+    if (comp) {
+      Array.prototype.forEach.call(comp.querySelectorAll(".dcc-skw-qui, .dcc-skw-apercus, .dcc-skw-anneau, .dcc-skw-aide"), function (x) { x.remove(); });
+      Array.prototype.forEach.call(comp.querySelectorAll(".dcc-skw-compteur"), function (x) { x.classList.remove("dcc-skw-compteur"); });
+      comp.classList.remove("dcc-skw-replie");
+      comp.removeAttribute("data-dcc-skw");
+    }
+    if (skwikAncre) skwikAncre.remove();
+  }
+
+  // K7 : la bulle d'une mention, sous « Skwik », 6 s (le survol ou le focus la retiennent). Son clic montre Skwik comme la
+  // ligne de la cloche : le focus sur son bouton, que tu ouvres d'Entrée ou d'un clic
+  function bulleSkwik(n) {
+    if (!skwikBouton || !skwikBouton.getClientRects().length) return;
+    if (!skwikBulle) {
+      skwikBulle = el("div", "dcc-skw-bulle");
+      skwikBulle.setAttribute("role", "status");
+      skwikBulle.hidden = true;
+      var bt = el("button", "dcc-skw-bulle-bt"); bt.type = "button";
+      bt.addEventListener("click", function () { fermerBulleSkwik(); montrerSkwik(); });
+      var retenir = function () { clearTimeout(skwikMinuterieBulle); }, relacher = function () { clearTimeout(skwikMinuterieBulle); skwikMinuterieBulle = setTimeout(fermerBulleSkwik, 3000); };
+      // Le pointeur qui bouge dessus la retient (pas un pointeur immobile sous lequel elle paraît)
+      skwikBulle.addEventListener("pointermove", retenir); skwikBulle.addEventListener("focusin", retenir);
+      skwikBulle.addEventListener("pointerleave", relacher); skwikBulle.addEventListener("focusout", relacher);
+      skwikBulle.appendChild(bt);
+      document.body.appendChild(skwikBulle);
+    }
+    var b = skwikBulle.firstChild, ico = el("span", "dcc-skw-nico"), txt = el("span"), fin = el("small", null, "Montrer Skwik");
+    ico.appendChild(iconeSkw("arobase"));
+    var t1 = el("span"); t1.append(el("b", null, "Skwik"), " · " + n + (n > 1 ? " mentions" : " mention"));
+    txt.append(t1, fin);
+    b.textContent = "";
+    b.append(ico, txt);
+    var r = skwikBouton.getBoundingClientRect();
+    skwikBulle.style.top = Math.round(r.bottom + 8) + "px";
+    skwikBulle.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - 268, r.left + r.width / 2 - 130))) + "px";
+    var etaitCachee = skwikBulle.hidden;
+    skwikBulle.hidden = false;
+    if (etaitCachee) animer(skwikBulle, [{ opacity: 0, translate: "0 -6px", offset: 0 }], MV.moyen);
+    clearTimeout(skwikMinuterieBulle);
+    skwikMinuterieBulle = setTimeout(fermerBulleSkwik, 6000);
+  }
+  function fermerBulleSkwik() { clearTimeout(skwikMinuterieBulle); if (skwikBulle && !skwikBulle.hidden) skwikBulle.hidden = true; }
+  // Les nouveaux skwiks des autres : une seule ligne de la cloche, refaite à chaque fois (« Skwik : 5 nouveaux skwiks »),
+  // sans son ni point
+  function noterNouveauxSkwik(n) {
+    // L'ancienne ligne part aussi du stockage (partagé entre onglets), sinon ecrireNotifs la ramènerait
+    var garde = function (h) { return !h || h.type !== "skwik-nouveaux"; }, stocke = magNotifs.lire();
+    historique = historique.filter(garde);
+    if (Array.isArray(stocke)) magNotifs.ecrire(stocke.filter(garde));
+    historique.unshift({ id: "skwik:skwik-nouveaux:" + Date.now(), t: Date.now(), type: "skwik-nouveaux", titre: "Skwik : " + n + (n > 1 ? " nouveaux skwiks" : " nouveau skwik"), texte: "Des autres, depuis ta dernière lecture." });
+    ecrireNotifs();
+    majSectionNotifs();
+    if (notifsAffichees()) remplirNotifs();
   }
   // Pour les tests (tests/test-skwik.js)
   window.DCC_SKWIK = { compte: compteSkwik, enForme: skwikEnForme, accueilli: skwikAccueilli };
@@ -14392,6 +15002,17 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.143.0", "Skwik : lire, médias, notifications (lots K5 + K6 + K7)", [
+      ["143-fil", "Skwik : chaque skwik tient sur une ligne d'auteur (nom, @pseudo, heure ; le numéro au survol de l'heure), texte plus grand, avatars de 40 px ; sous le texte, réponses, répondre, citer, j'aime alignés avec leur chiffre (le cœur rose quand tu as aimé)"],
+      ["143-menu", "Skwik : « ⋯ » à droite du nom ouvre Modifier, Supprimer…, Voir sur le forum, Son EDC ; un clic ailleurs ou Échap le ferme"],
+      ["143-reponses", "Skwik : un skwik à plus de deux réponses montre la première (et les nouvelles), puis « Voir les N autres réponses »"],
+      ["143-saisie", "Skwik : la saisie reste sur une ligne ; au clic, « En tant que Rose », l'anneau qui se remplit (ambre près de 400), « @nom pour mentionner · Ctrl+Entrée publie », et l'aperçu des liens collés (« Image · i.imgur.com »)"],
+      ["143-entete", "Skwik : en-tête en icônes (réglages, plier, fermer) et « Notifications » ; dans les notifications, « ← Fil » pour revenir, Tout / Mentions, une icône par sorte, les j'aime sur un même skwik groupés (« Kessel, Mira et 2 autres ont aimé »)"],
+      ["143-nouveaux", "Skwik : descends dans le fil ; quand de nouveaux skwiks arrivent au-dessus, « ↑ 2 nouveaux skwiks » paraît en haut ; un clic remonte"],
+      ["143-medias", "Skwik : une image a sa place avant d'arriver (coins arrondis, deux côte à côte) ; celle d'un autre site reste voilée, « L'afficher contacte … » ; une vidéo est une carte sombre avec un rond lecture et « Vidéo · youtube.com »"],
+      ["143-lecteur", "Skwik : une vidéo lancée joue en haut du fil, « En lecture · site », trois barres et « Arrêter » ; sa carte dit « En lecture en haut du fil » ; panneau fermé, « Skwik » au bandeau garde les trois barres"],
+      ["143-bulle", "Skwik : panneau fermé, quand on te mentionne, une bulle « Skwik · 1 mention » sous « Skwik » pendant 6 s avec le pépiement ; son clic allume « Skwik » ; rien de tout cela en scène, en combat ni en Ne pas déranger (la cloche garde tout)"],
+      ["143-cloche", "Skwik : les nouveaux skwiks des autres font une seule ligne dans la cloche (« Skwik : 3 nouveaux skwiks »), refaite à chaque fois, sans son ni point"]]],
     ["0.142.0", "Skwik accueilli (lots K1 + K2)", [
       ["142-bouton", "Skwik : avec la Maquette, son rond en bas à gauche a disparu ; « Skwik » est au bandeau, à côté de la cloche, avec le nombre de nouveautés quand son panneau est fermé ; le survol l'éclaire"],
       ["142-panneau", "Skwik : un clic sur « Skwik » au bandeau ouvre son panneau juste dessous, aux couleurs de DC Confort (plus de cyan) ; il ne se glisse plus et ne sort jamais de l'écran ; un 2e clic le ferme"],
