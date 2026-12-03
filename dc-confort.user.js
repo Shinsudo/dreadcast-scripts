@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.143.0
+// @version      0.143.1
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Rend l'écran de Dreadcast et son forum plus lisibles. Le Courrier, façon DDM V2, lit les messages auprès du jeu et envoie tes réponses, à ta demande seulement.
@@ -48,7 +48,7 @@
    Repères du jeu : DOM-JEU.md (relevés du 23 et du 24/10/2026). */
 (function () {
   "use strict";
-  var VERSION = "0.143.0";
+  var VERSION = "0.143.1";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -2071,6 +2071,9 @@
     SK + " #bandeau .dcc-skwik #skw-btn { position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; min-width: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important;",
     "  border: 0 !important; border-radius: 8px !important; background: transparent !important; box-shadow: none !important; transform: none !important; animation: none !important; opacity: 1 !important; cursor: pointer !important; z-index: 1 !important; }",
     SK + " #skw-btn > * { visibility: hidden !important; }",
+    // (v0.143.1) « Skwik » et la cloche sont rangés dans « Paramètres » : leur survol ouvrait le menu du jeu
+    // (li:hover ul), par-dessus le panneau de Skwik. Le menu reste fermé tant que le pointeur est sur l'un d'eux
+    "html.dcc-maquette #bandeau li.parametres:has(> :is(.dcc-skwik, .dcc-cloche):hover) > ul { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }",
     SK + " #skw-btn:focus-visible { outline: 2px solid var(--dcc-acc) !important; outline-offset: 1px; }",
     SK + " #skw-panel { position: fixed !important; top: var(--dcc-skwik-y, 40px) !important; left: var(--dcc-skwik-x, 8px) !important; right: auto !important; bottom: auto !important;",
     "  max-height: min(70vh, calc(100vh - var(--dcc-skwik-y, 40px) - 16px)) !important; width: 380px; box-sizing: border-box; overflow: hidden;",
@@ -15002,6 +15005,8 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.143.1", "Skwik : le menu Paramètres reste fermé", [
+      ["1431-survol", "Skwik : le pointeur sur « Skwik » ou sur la cloche n'ouvre plus le menu Paramètres du jeu par-dessus le panneau ; le survol du mot « Paramètres » l'ouvre toujours"]]],
     ["0.143.0", "Skwik : lire, médias, notifications (lots K5 + K6 + K7)", [
       ["143-fil", "Skwik : chaque skwik tient sur une ligne d'auteur (nom, @pseudo, heure ; le numéro au survol de l'heure), texte plus grand, avatars de 40 px ; sous le texte, réponses, répondre, citer, j'aime alignés avec leur chiffre (le cœur rose quand tu as aimé)"],
       ["143-menu", "Skwik : « ⋯ » à droite du nom ouvre Modifier, Supprimer…, Voir sur le forum, Son EDC ; un clic ailleurs ou Échap le ferme"],
