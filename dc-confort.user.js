@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.143.1
+// @version      0.144.0
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Rend l'écran de Dreadcast et son forum plus lisibles. Le Courrier, façon DDM V2, lit les messages auprès du jeu et envoie tes réponses, à ta demande seulement.
@@ -48,7 +48,7 @@
    Repères du jeu : DOM-JEU.md (relevés du 23 et du 24/10/2026). */
 (function () {
   "use strict";
-  var VERSION = "0.143.1";
+  var VERSION = "0.144.0";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -1591,11 +1591,137 @@
     return NOMS_ETAT[s.etat] + (min >= 1 ? " depuis " + (s.sur ? "" : "au moins ") + min + " min" : "");
   }
 
+  // ---------- Lot Mémoire (06/12/2026) ----------
+  // S3 (roguelikes) : une créature que tu ne vois plus reste en fantôme à la dernière case où tu l'as vue, avec sa zone en
+  // souvenir, pour ne pas marcher dedans sans le savoir. La « vue » d'un relevé : le lieu et les parties que le jeu recouvre
+  // (masques visibles). Deux cas :
+  // - absente d'une autre vue (tu as changé de partie, ou quitté le lieu puis tu y es revenue par une autre) : fantôme
+  //   jusqu'à 10 min (« cachée ») ;
+  // - absente de la même vue (06/12, à ta demande : « afficher les zones des monstres qu'on ne voit plus ») : elle est sortie
+  //   de ce que la carte te montre (l'ombre, une porte) ; fantôme 3 min (« sortie »), sa zone d'alors en souvenir.
+  // Elle part dès que la carte la remontre. Après un combat (calme : true), celles qui ont disparu sont oubliées : vaincues
+  // ou parties, on ne sait pas. Les inconnus (peut-être des joueurs) et deux pions de même nom et même espèce (on ne saurait
+  // pas qui est qui) ne laissent pas de fantôme. Seul ce que tu as vu toi-même est gardé : une créature jamais vue n'a rien.
+  var FANTOME_MS = 10 * 60000, SORTIE_MS = 3 * 60000;
+  function fantomesNeufs() { return { l: Object.create(null) }; }
+  // Rend { f: mémoire, fantomes: [{ x, y, cle, nom, t, sortie }] } pour ce lieu
+  function voir(f, lieu, vue, creatures, t, calme) {
+    f = f && f.l ? f : fantomesNeufs();
+    var L = f.l[lieu] || (f.l[lieu] = Object.create(null)), compte = Object.create(null), ici = Object.create(null);
+    (creatures || []).forEach(function (c) { if (c.cle !== "inconnue" && CREATURES[c.cle]) { var k = cleSuivi(c); compte[k] = (compte[k] || 0) + 1; } });
+    (creatures || []).forEach(function (c) {
+      var k = cleSuivi(c);
+      if (!compte[k]) return;
+      ici[k] = true;
+      if (compte[k] > 1) { delete L[k]; return; }
+      L[k] = { x: c.x, y: c.y, cle: c.cle, nom: c.nom || "", t: t, v: vue };
+    });
+    var r = [];
+    Object.keys(L).forEach(function (k) {
+      if (ici[k]) return;
+      var e = L[k];
+      // (sortie : absente de la vue même où tu l'as vue, y compris quand tu y reviens ; le temps compte depuis la dernière
+      // fois qu'elle a été montrée)
+      if (e.v === vue) e.sortie = true; else if (e.sortie === undefined) e.sortie = false;
+      if (calme || t - e.t > (e.sortie ? SORTIE_MS : FANTOME_MS)) { delete L[k]; return; }
+      r.push({ x: e.x, y: e.y, cle: e.cle, nom: e.nom, t: e.t, sortie: e.sortie });
+    });
+    // Les lieux quittés depuis plus de 10 min n'ont plus rien à montrer
+    Object.keys(f.l).forEach(function (l) {
+      if (l === lieu) return;
+      var vide = true;
+      Object.keys(f.l[l]).forEach(function (k) { if (t - f.l[l][k].t > FANTOME_MS) delete f.l[l][k]; else vide = false; });
+      if (vide) delete f.l[l];
+    });
+    return { f: f, fantomes: r };
+  }
+  // L'âge d'un souvenir, dit court : « à l'instant », « 3 min », « 2 h », « 2 j »
+  function age(ms) {
+    var m = Math.floor(ms / 60000);
+    return m < 1 ? "à l'instant" : m < 60 ? m + " min" : m < 1440 ? Math.floor(m / 60) + " h" : Math.floor(m / 1440) + " j";
+  }
+
+  // Z4 (Dark Souls) et Z5 (EVE) : la mémoire des lieux, gardée d'une séance à l'autre.
+  // { v: 1, l: { "<lieu>": { n: visites, p: première, d: dernière, tr: [{ x, y, a: [noms], k: espèce, t }] } } }
+  var TRACES_MAX = 10, TRACE_MS = 7 * 86400000, LIEUX_MAX = 200;
+  function memoireNeuve() { return { v: 1, l: Object.create(null) }; }
+  function memoireLue(brut) {
+    var m = memoireNeuve();
+    if (!brut || typeof brut !== "object" || !brut.l || typeof brut.l !== "object") return m;
+    Object.keys(brut.l).forEach(function (k) {
+      var r = brut.l[k];
+      if (!r || !Number.isFinite(r.d) || typeof k !== "string" || k.length > 60) return;
+      m.l[k] = { n: Number.isFinite(r.n) && r.n >= 1 ? r.n : 1, p: Number.isFinite(r.p) ? r.p : r.d, d: r.d,
+        tr: Array.isArray(r.tr) ? r.tr.filter(function (x) { return x && Number.isFinite(x.x) && Number.isFinite(x.y) && Number.isFinite(x.t) && x.x >= 0 && x.y >= 0 && x.x < 60 && x.y < 60; })
+          .map(function (x) { return { x: x.x, y: x.y, a: liste(x.a, 3), k: CREATURES[x.k] ? x.k : null, t: x.t }; }).slice(-TRACES_MAX) : [] };
+    });
+    return m;
+  }
+  // Une entrée dans un lieu : rend { avant: ce que la mémoire en savait (copie, ou null : jamais venue), change }.
+  // Une nouvelle visite compte après 10 min d'absence ; au-delà de 200 lieux, les moins récents partent
+  function visiter(mem, lieu, t) {
+    if (!lieu) return { avant: null, change: false };
+    var r = mem.l[lieu], avant = r ? { n: r.n, p: r.p, d: r.d, tr: r.tr.slice() } : null;
+    if (!r) {
+      mem.l[lieu] = { n: 1, p: t, d: t, tr: [] };
+      var ks = Object.keys(mem.l);
+      if (ks.length > LIEUX_MAX) ks.sort(function (a, b) { return mem.l[a].d - mem.l[b].d; }).slice(0, ks.length - LIEUX_MAX).forEach(function (k) { delete mem.l[k]; });
+      return { avant: null, change: true };
+    }
+    if (t - r.d > VISITE_MS) r.n++;
+    var change = t - r.d > RAFRAICHI_MS;
+    if (change || r.n !== avant.n) r.d = t;
+    return { avant: avant, change: change || r.n !== avant.n };
+  }
+  // Un combat a commencé contre toi sur cette case : la trace, les 10 dernières du lieu, 7 jours
+  function tracer(mem, lieu, x, y, noms, cle, t) {
+    if (!lieu || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+    var r = mem.l[lieu] || (mem.l[lieu] = { n: 1, p: t, d: t, tr: [] });
+    r.tr = r.tr.filter(function (z) { return t - z.t <= TRACE_MS; });
+    r.tr.push({ x: x, y: y, a: liste((noms || []).map(function (n) { return String(n).slice(0, 40); }), 3), k: CREATURES[cle] ? cle : null, t: t });
+    if (r.tr.length > TRACES_MAX) r.tr.splice(0, r.tr.length - TRACES_MAX);
+    return true;
+  }
+  function traces(mem, lieu, t) {
+    var r = mem && lieu && mem.l[lieu];
+    return r ? r.tr.filter(function (z) { return t - z.t <= TRACE_MS; }) : [];
+  }
+  // « Combat contre toi : Rat, il y a 2 j »
+  function texteTrace(z, t) {
+    var qui = z.a.length ? z.a.join(", ") : z.k ? CREATURES[z.k].nom : "?";
+    return "Combat contre toi : " + qui + ", il y a " + age(t - z.t).replace("à l'instant", "moins d'une minute");
+  }
+  // Z5 : le niveau d'un lieu d'après ce que tu y as vu et vécu, rien d'autre. null pour un lieu jamais visité.
+  // Dangereux : 2 combats ou plus contre toi ici en 7 jours. Fréquenté : 1 combat, ou 3 créatures ou plus vues ici.
+  // Calme : sinon. Les raisons sont rendues telles quelles pour la bulle
+  var NIVEAUX = { calme: "Calme", frequente: "Fréquenté", dangereux: "Dangereux" };
+  function risque(carnet, avant, lieu, t) {
+    if (!avant || !lieu) return null;
+    var combats = avant.tr.filter(function (z) { return t - z.t <= TRACE_MS; }).length, noms = [], n = 0, s = 0;
+    if (carnet) Object.keys(carnet.e).forEach(function (k) {
+      var e = carnet.e[k], sp = e.classe || e.vue;
+      if (e.classe === "joueur" || e.lieux.indexOf(lieu) < 0 || !(sp || e.agr)) return;
+      noms.push(sp && sp !== "autre" ? CREATURES[sp].nom : e.nom);
+      n += e.cp.n; s += e.cp.s;
+    });
+    var niveau = combats >= 2 ? "dangereux" : combats === 1 || noms.length >= 3 ? "frequente" : "calme", raisons = [];
+    raisons.push(combats ? combats + " combat" + (combats > 1 ? "s" : "") + " contre toi en 7 j" : "aucun combat contre toi en 7 j");
+    if (noms.length) {
+      var uniques = noms.filter(function (x, i) { return noms.indexOf(x) === i; });
+      raisons.push(noms.length + " créature" + (noms.length > 1 ? "s" : "") + " vue" + (noms.length > 1 ? "s" : "") + " ici (" + uniques.slice(0, 3).join(", ") + (uniques.length > 3 ? "…" : "") + ")");
+    } else raisons.push("aucune créature notée ici");
+    if (n) raisons.push("≈ " + Math.round(s / n) + " pts par coup reçu d'elles");
+    raisons.push("venue " + avant.n + " fois");
+    return { niveau: niveau, nom: NIVEAUX[niveau], raisons: raisons, combats: combats, creatures: noms.length };
+  }
+
   racine.DCC_ST = { CREATURES: CREATURES, CLASSABLES: CLASSABLES, MESURES_MIN: MESURES_MIN, reconnaitre: reconnaitre, fichierAvatar: fichierAvatar, distance: distance,
     zoneDe: zoneDe, cases: cases, chemins: chemins, situation: situation, fiche: fiche,
     carnetNeuf: carnetNeuf, carnetLu: relireCarnet, noter: noter, classer: classer, mesurer: mesurer, especeDe: especeDe, mesures: mesures, mesureDe: mesureDe, texteCarnet: texteCarnet,
     coupRecu: coupRecu, combatContre: combatContre, ficheCombat: ficheCombat,
-    limite: limite, marge: marge, suiviNeuf: suiviNeuf, suivre: suivre, suiviDe: suiviDe, texteEtat: texteEtat, APPROCHE_MARGE: APPROCHE_MARGE };
+    limite: limite, marge: marge, suiviNeuf: suiviNeuf, suivre: suivre, suiviDe: suiviDe, texteEtat: texteEtat, APPROCHE_MARGE: APPROCHE_MARGE,
+    FANTOME_MS: FANTOME_MS, SORTIE_MS: SORTIE_MS, fantomesNeufs: fantomesNeufs, voir: voir, age: age,
+    memoireNeuve: memoireNeuve, memoireLue: memoireLue, visiter: visiter, tracer: tracer, traces: traces, texteTrace: texteTrace, risque: risque };
 })(window);
   /* souterrains:fin */
 
@@ -3656,6 +3782,20 @@
     "#zone_carte .dcc-st-jauges .dcc-st-reveil { fill: none; stroke: rgb(var(--dcc-alerte-rvb, 240 168 58)); stroke-width: 2; opacity: 0; }",
     // Lot R : le « ? » d'un pion que rien ne reconnaît, au coin haut droit de sa case, sur la jauge
     "#zone_carte .dcc-st-jauges .dcc-st-q { font: 700 10px/1 'Segoe UI', system-ui, sans-serif; fill: rgb(var(--dcc-alerte-rvb, 240 168 58)); stroke: rgb(6 8 14 / .9); stroke-width: 3px; paint-order: stroke; }",
+    // Lot Mémoire : le fantôme d'une créature que tu ne vois plus d'ici (cercle en pointillé, son âge dessous), la marque d'un
+    // combat contre toi au coin de sa case, le niveau du lieu en haut à gauche de la carte (seul à prendre le survol, pour sa bulle)
+    "#zone_carte .dcc-st-jauges .dcc-st-fantome circle { fill: none; stroke: #c8d1de; stroke-width: 1.5; stroke-dasharray: 3 3; }",
+    "#zone_carte .dcc-st-jauges .dcc-st-fantome text { font: 600 9px/1 'Segoe UI', system-ui, sans-serif; text-anchor: middle; fill: #c8d1de; stroke: rgb(6 8 14 / .9); stroke-width: 3px; paint-order: stroke; }",
+    "#zone_carte .dcc-st .dcc-st-s-danger { fill: none; stroke: rgb(var(--dcc-danger-rvb, 255 120 132) / .6); stroke-width: 1.5; stroke-dasharray: 4 3; }",
+    "#zone_carte .dcc-st .dcc-st-s-peut { fill: none; stroke: rgb(var(--dcc-alerte-rvb, 240 168 58) / .4); stroke-width: 1; stroke-dasharray: 2 4; }",
+    "#zone_carte .dcc-st .dcc-st-dest[data-sorte='souvenir'] { stroke: rgb(var(--dcc-danger-rvb, 255 120 132) / .75); stroke-dasharray: 3 3; }",
+    "#zone_carte .dcc-st .dcc-st-trace { fill: none; stroke: rgb(var(--dcc-danger-rvb, 255 120 132) / .8); stroke-width: 1.5; stroke-linecap: round; }",
+    "#zone_carte .dcc-st-risque { position: absolute; left: 4px; top: 4px; z-index: calc(var(--dcc-z-survol, 140) - 1); height: 20px; padding: 0 8px; box-sizing: border-box; white-space: nowrap; cursor: help;",
+    "  font: 400 11px/18px 'Segoe UI', system-ui, sans-serif; letter-spacing: 0; text-transform: none; color: #c8d1de; background: rgb(10 15 26 / .86); border: 1px solid rgb(255 255 255 / .1); border-left: 2px solid " + V3.ok + "; border-radius: 4px; }",
+    "#zone_carte .dcc-st-risque b { font-weight: 600; color: " + V3.ok + "; }",
+    "#zone_carte .dcc-st-risque[data-niveau='frequente'] { border-left-color: rgb(var(--dcc-alerte-rvb, 240 168 58)); } #zone_carte .dcc-st-risque[data-niveau='frequente'] b { color: rgb(var(--dcc-alerte-rvb, 240 168 58)); }",
+    "#zone_carte .dcc-st-risque[data-niveau='dangereux'] { border-left-color: rgb(var(--dcc-danger-rvb, 255 120 132)); } #zone_carte .dcc-st-risque[data-niveau='dangereux'] b { color: rgb(var(--dcc-danger-rvb, 255 120 132)); }",
+    "#zone_carte .dcc-st-risque:not([data-ouvert]):not(:hover) .dcc-st-risque-pourquoi { display: none; }",
     // Lot R : le menu « Classer » (Alt + clic sur une créature), seul élément des souterrains qui prend les clics
     ".dcc-st-menu { position: fixed; z-index: calc(var(--dcc-z-panneaux, 9000) + 1600); box-sizing: border-box; width: 248px; padding: 8px; display: flex; flex-direction: column; gap: 6px;",
     "  font: 400 12px/1.4 'Segoe UI', system-ui, sans-serif; color: #dfe6f0; background: rgb(10 15 26 / .96); border: 1px solid rgb(255 255 255 / .12); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .5); }",
@@ -5887,6 +6027,12 @@
     if (sauveCarnetST) return;
     sauveCarnetST = setTimeout(function () { sauveCarnetST = null; magCarnetST.ecrire(carnetST); }, 3000);
   }
+  // Lot Mémoire : la mémoire des lieux (traces de combat, visites), gardée comme le carnet
+  var magMemST = magasin("memoireST"), memST = window.DCC_ST ? window.DCC_ST.memoireLue(magMemST.lire()) : null, sauveMemST = null;
+  function memChangeST() {
+    if (sauveMemST) return;
+    sauveMemST = setTimeout(function () { sauveMemST = null; magMemST.ecrire(memST); }, 3000);
+  }
   function mesuresST() { if (!aggST && carnetST) aggST = window.DCC_ST.mesures(carnetST); return aggST; }
   function nbCarnetST() { return carnetST ? Object.keys(carnetST.e).length : 0; }
   function lieuST() { var l = document.querySelector("#lieu_actuel"); return l ? l.textContent.replace(/\s+/g, " ").trim().slice(0, 60) : ""; }
@@ -5980,7 +6126,7 @@
     return { jauges: j, fiche: f };
   }
   function retirerST(cc) {
-    if (cc) Array.prototype.forEach.call(cc.querySelectorAll(":scope > :is(.dcc-st, .dcc-st-jauges, .dcc-st-fiche, .dcc-st-lumiere, .dcc-st-marge, .dcc-st-annonce)"), function (n) { n.remove(); });
+    if (cc) Array.prototype.forEach.call(cc.querySelectorAll(":scope > :is(.dcc-st, .dcc-st-jauges, .dcc-st-fiche, .dcc-st-lumiere, .dcc-st-marge, .dcc-st-annonce, .dcc-st-risque)"), function (n) { n.remove(); });
     glisseST.forEach(function (a) { try { a.cancel(); } catch (e) { /* déjà fini */ } });
     glisseST = [];
     disparusST = [];
@@ -6038,17 +6184,52 @@
     });
     return paires;
   }
+  // Optimisation du 06/12/2026 : la taille de la carte et ta case se lisaient après que majPions avait réécrit les pions, ce qui
+  // forçait une mise en page entière à chaque pas d'une créature (une seconde suivait, celle des étiquettes de noms). La taille
+  // est gardée et suivie par un ResizeObserver (aucune lecture forcée) ; ta case se lit sur le style que le jeu pose à sa croix
+  // (left et top en pixels), le style calculé seulement s'il n'y en a pas
+  var tailleST = null, suiviTailleST = null;
+  function tailleCarteST(carte) {
+    if (tailleST && tailleST.el === carte) return tailleST;
+    tailleST = { el: carte, w: carte.offsetWidth, h: carte.offsetHeight };
+    if (window.ResizeObserver) {
+      if (suiviTailleST) suiviTailleST.disconnect();
+      suiviTailleST = new ResizeObserver(function (es) {
+        var r = es[es.length - 1], b = r.borderBoxSize && r.borderBoxSize[0], w = b ? b.inlineSize : r.target.offsetWidth, hh = b ? b.blockSize : r.target.offsetHeight;
+        if (!tailleST || tailleST.el !== r.target || (tailleST.w === w && tailleST.h === hh)) return;
+        tailleST.w = w; tailleST.h = hh;
+        sigST = "";
+        etape("souterrains", majZonesST);
+      });
+      suiviTailleST.observe(carte);
+    } else tailleST = null;
+    return tailleST || { w: carte.offsetWidth, h: carte.offsetHeight };
+  }
+  // (le jeu ne déplace pas sa croix en script : sa place vient du HTML de la carte ou de la feuille de style. La case lue est
+  // gardée tant que la croix, son style, ses classes et la taille de la carte restent les mêmes)
+  var croixST = null;
+  function caseCroixST() {
+    var croix = document.querySelector("#zone_carte #croix_position");
+    if (!croix) return null;
+    var cle = (croix.getAttribute("style") || "") + "|" + croix.className + "|" + (tailleST ? tailleST.w + "x" + tailleST.h : "");
+    if (croixST && croixST.el === croix && croixST.cle === cle) return croixST.c;
+    var l = croix.style.left, t = croix.style.top;
+    if (!/px$/.test(l) || !/px$/.test(t)) { var cs = getComputedStyle(croix); l = cs.left; t = cs.top; }
+    var x = Math.round(parseFloat(l) / CASE_ST), y = Math.round(parseFloat(t) / CASE_ST), c = isNaN(x) || isNaN(y) ? null : { x: x, y: y };
+    croixST = { el: croix, cle: cle, c: c };
+    return c;
+  }
   function majZonesST() {
     var cc = document.querySelector("#zone_carte #carte_cases"), h = cc && cc.querySelector(":scope > .dcc-st");
-    if (!cc || !window.DCC_ST || !reglages.actif || !reglages.zonesST || !enSouterrain()) { retirerST(cc); sigST = ""; creaturesST = []; precST = []; return; }
-    var carte = cc.closest("#carte") || cc, cols = Math.round(carte.offsetWidth / CASE_ST) || 21, lignes = Math.round(carte.offsetHeight / CASE_ST) || 21;
-    var croix = document.querySelector("#zone_carte #croix_position"), cs = croix ? getComputedStyle(croix) : null;
-    moiST = cs ? { x: Math.round(parseFloat(cs.left) / CASE_ST), y: Math.round(parseFloat(cs.top) / CASE_ST) } : null;
-    if (moiST && (isNaN(moiST.x) || isNaN(moiST.y))) moiST = null;
+    if (!cc || !window.DCC_ST || !reglages.actif || !reglages.zonesST || !enSouterrain()) { retirerST(cc); sigST = ""; creaturesST = []; precST = []; lieuMemST = null; fantomesST = []; return; }
+    var carte = cc.closest("#carte") || cc, taille = tailleCarteST(carte), cols = Math.round(taille.w / CASE_ST) || 21, lignes = Math.round(taille.h / CASE_ST) || 21;
+    moiST = caseCroixST();
     creaturesST = lireCreaturesST(cc);
+    // Les parties du lieu que le jeu recouvre, lues une fois par passage (signature, bandeau de lumière, mémoire)
+    var vue = vueST();
     // Lot R : la dernière carte vue hors combat, pour mesurer à quelle distance une créature t'a attaquée
-    if (!enCombat) avantCombatST = { t: Date.now(), moi: moiST, creatures: creaturesST.slice() };
-    var sig = cols + "x" + lignes + "|" + versionCarnetST + "|" + visionST() + "/" + masquesVisiblesST() + "|" + (moiST ? moiST.x + "," + moiST.y : "") + "|" + creaturesST.map(function (c) { return c.x + "," + c.y + c.cle + c.etat; }).join(";");
+    if (!enCombat) avantCombatST = { t: Date.now(), moi: moiST, creatures: creaturesST.slice(), lieu: lieuST() };
+    var sig = lieuST() + "|" + cols + "x" + lignes + "|" + versionCarnetST + "|" + visionST() + "/" + vue + "|" + (moiST ? moiST.x + "," + moiST.y : "") + "|" + creaturesST.map(function (c) { return c.x + "," + c.y + c.cle + c.etat; }).join(";");
     if (sig === sigST && h) return;
     var avant = h ? precST : [];
     sigST = sig;
@@ -6064,7 +6245,7 @@
     var aPart = paires.map(function (p) { return p.c; });
     var fixes = creaturesST.filter(function (c) { return aPart.indexOf(c) < 0; });
     tracerST(h.querySelector(".dcc-st-bouge"), fixes.filter(function (c) { return c.bouge; }), cols, lignes);
-    tracerST(h.querySelector(".dcc-st-arret"), fixes.filter(function (c) { return !c.bouge; }), cols, lignes);
+    var zArret = tracerST(h.querySelector(".dcc-st-arret"), fixes.filter(function (c) { return !c.bouge; }), cols, lignes);
     paires.forEach(function (p) {
       var g = svgST("g", "dcc-st-glisse " + (p.c.bouge ? "dcc-st-bouge" : "dcc-st-arret"));
       ["dcc-st-peut", "dcc-st-peut-bord", "dcc-st-danger", "dcc-st-bord"].forEach(function (c) { g.appendChild(svgST("path", c)); });
@@ -6083,15 +6264,17 @@
     else if (aPart.length) { sigST = ""; precST = []; setTimeout(majZonesST, 0); }
     jaugesST(haut.jauges, creaturesST);
     // Tu es dans une zone (de toutes les créatures à l'arrêt, celles qui glissent comprises) : son trait se renforce
-    var z = window.DCC_ST.cases(creaturesST.filter(function (c) { return !c.bouge; }), cols, lignes);
+    // (sans glissement en cours, ce sont les zones déjà calculées pour le dessin : pas de second calcul)
+    var z = aPart.length ? window.DCC_ST.cases(creaturesST.filter(function (c) { return !c.bouge; }), cols, lignes) : zArret;
     var ici = moiST ? moiST.x + "_" + moiST.y : "", dedans = ici && z.danger[ici] ? "danger" : ici && z.peutEtre[ici] ? "peut" : "";
     // Lot S+Z (Z2, d'après GTFO) : entrer dans la zone sûre d'une créature à l'arrêt sonne une fois ; pas en combat, pas pour
     // la bande « peut-être », pas deux fois de suite sans en être sorti (le délai du son, 8 s, fait le reste)
     if (dedans === "danger" && (h.getAttribute("data-dedans") || "") !== "danger" && !enCombat && sons) sons.jouer("zone");
     if ((h.getAttribute("data-dedans") || "") !== dedans) { if (dedans) h.setAttribute("data-dedans", dedans); else h.removeAttribute("data-dedans"); }
     h.dccZone = z;
-    lumiereST(cc, lignes);
+    lumiereST(cc, lignes, vue ? vue.split(",").length : 0);
     h.dccTaille = { cols: cols, lignes: lignes };
+    memoireST(cc, h, haut.jauges, vue, cols, lignes);
     anticiperST(cc, haut.jauges, lignes);
     survolerST(survolST, true);
   }
@@ -6162,25 +6345,123 @@
     clearTimeout(anticiperST.pointes);
     if (pointes.length) anticiperST.pointes = setTimeout(function () { sigST = ""; majZonesST(); }, 31000);
     // A2 + S4 : la marge sous ta croix
-    var m = ST.marge(creaturesST, moiST, visionST()), b = cc.querySelector(":scope > .dcc-st-marge");
+    // (lot Mémoire : les zones en souvenir comptent aussi, dites comme telles)
+    var m = ST.marge(creaturesST.concat(souvenirsST), moiST, visionST()), b = cc.querySelector(":scope > .dcc-st-marge");
     if (!m) { if (b) b.remove(); return; }
     if (!b) { b = el("div", "dcc-st-marge"); if (nos) nos.add(b); cc.appendChild(b); }
     b.style.left = (moiST.x * CASE_ST + CASE_ST / 2) + "px";
     b.style.top = ((moiST.y + 1) * CASE_ST + 2) + "px";
-    var txt = m.etat === "dedans" ? "dans une zone" : m.etat === "peut" ? "zone possible" : "marge " + m.n + " m" + (m.reduite ? " · réduite" : "");
+    var txt = (m.etat === "dedans" ? "dans une zone" : m.etat === "peut" ? "zone possible" : "marge " + m.n + " m" + (m.reduite ? " · réduite" : "")) + (m.qui.souvenir ? " · souvenir" : "");
     if (b.textContent !== txt) b.textContent = txt;
     if (b.getAttribute("data-etat") !== m.etat) b.setAttribute("data-etat", m.etat);
-    var qui = nomCreatureST(m.qui);
+    b.toggleAttribute("data-souvenir", !!m.qui.souvenir);
+    var qui = nomCreatureST(m.qui) + (m.qui.souvenir ? ", vue il y a " + window.DCC_ST.age(Date.now() - m.qui.t).replace("à l'instant", "moins d'une minute") + " (souvenir : elle a pu bouger)" : "");
     b.title = m.etat === "dedans" ? "Tu es dans la zone d'une créature à l'arrêt (" + qui + ")" : m.etat === "peut" ? "Tu es dans une bande où " + qui + " peut attaquer selon les guides"
       : m.n + " case" + (m.n > 1 ? "s" : "") + " avant la zone de " + qui + (m.reduite ? " · marge réduite d'une case : obscurité" : "");
     b.setAttribute("aria-label", b.title);
+  }
+  // ---------- Lot Mémoire (06/12/2026) : ce que tu as vu et vécu ici ----------
+  // S3 : la dernière case connue d'une créature que tu ne vois plus d'ici (autre partie du lieu), en fantôme : un cercle en
+  // pointillé, sans voile, avec son âge, qui pâlit et part au bout de 10 min, ou dès que la carte la remontre ou remontre sa
+  // case. Z4 : une petite marque au sol là où un combat a commencé contre toi (les 10 dernières du lieu, 7 jours). Z5 : en
+  // entrant dans un lieu déjà visité, son niveau (Calme, Fréquenté, Dangereux) en haut de la carte, la raison dite quelques
+  // secondes puis gardée dans la bulle. Rien n'est deviné ni demandé au serveur : tout vient de ce que la carte t'a montré.
+  var fantST = null, fantomesST = [], tracesST = [], lieuMemST = null, risqueST = null, ageST = 0, finCombatST = 0, souvenirsST = [];
+  // La vue d'un relevé : le lieu et les parties que le jeu recouvre (#masques_carte, ids des masques visibles)
+  function vueST() {
+    // (l'affichage que le jeu pose lui-même, en style ; le style calculé seulement s'il n'y en a pas)
+    return Array.prototype.filter.call(document.querySelectorAll("#zone_carte #masques_carte .masque"), function (m) { return (m.style.display || getComputedStyle(m).display) !== "none"; })
+      .map(function (m) { return m.id || "?"; }).sort().join(",");
+  }
+  function memoireST(cc, h, j, vue, cols, lignes) {
+    var ST = window.DCC_ST, t = Date.now(), lieu = lieuST();
+    // S3 : pas pendant qu'une carte se charge (aucun pion, pas même le tien)
+    if (cc.querySelector(".icon_perso")) {
+      var r = ST.voir(fantST, lieu, lieu + "|" + vue, creaturesST, t, enCombat || t - finCombatST < 60000);
+      fantST = r.f;
+      fantomesST = r.fantomes.filter(function (f) { return !creaturesST.some(function (c) { return c.x === f.x && c.y === f.y; }); });
+    }
+    // Z5 : la visite, et le niveau du lieu à l'entrée, d'après ce que la mémoire en savait avant elle
+    if (memST && lieu) {
+      var v = ST.visiter(memST, lieu, t);
+      if (v.change) memChangeST();
+      if (lieu !== lieuMemST) { lieuMemST = lieu; risqueST = ST.risque(carnetST, v.avant, lieu, t); risqueAfficheST(cc, true); }
+    }
+    tracesST = memST ? ST.traces(memST, lieu, t) : [];
+    // Z4 : les marques au sol, sous les pions (couche des zones) ; plus pâles avec les jours
+    var svgZ = h.querySelector("svg"), gT = svgZ.querySelector(".dcc-st-traces");
+    if (!gT) { gT = svgST("g", "dcc-st-traces"); svgZ.insertBefore(gT, svgZ.querySelector(".dcc-st-cible")); }
+    var sigT = tracesST.map(function (z) { return z.x + "," + z.y + "," + Math.floor((t - z.t) / 86400000); }).join(";");
+    if (gT.getAttribute("data-sig") !== sigT) {
+      gT.setAttribute("data-sig", sigT);
+      gT.textContent = "";
+      tracesST.forEach(function (z) {
+        var p = svgST("path", "dcc-st-trace"), X = z.x * CASE_ST, Y = z.y * CASE_ST;
+        p.setAttribute("d", "M" + (X + 3) + " " + (Y + 3) + "l5 5M" + (X + 8) + " " + (Y + 3) + "l-5 5");
+        p.style.opacity = String(Math.max(.35, 1 - (t - z.t) / (7 * 86400000) * .65).toFixed(2));
+        gT.appendChild(p);
+      });
+    }
+    // S3 (06/12, ta demande) : la zone de chaque fantôme, en souvenir : contour en pointillé, sans voile, sous les pions ;
+    // celle d'une créature sortie de ta vue pâlit plus vite (3 min). Ces zones sont aussi celles de la marge et du survol
+    var agg = mesuresST(), souvenirs = souvenirsST = fantomesST.map(function (f) { return { x: f.x, y: f.y, cle: f.cle, nom: f.nom, mesure: ST.mesureDe(agg, f.cle, f.nom), souvenir: true, t: f.t }; });
+    var zS = ST.cases(souvenirs, cols, lignes), dS = ST.chemins(zS.danger, CASE_ST), pS = ST.chemins(zS.peutEtre, CASE_ST);
+    var gS = svgZ.querySelector(".dcc-st-souvenirs");
+    if (!gS) { gS = svgST("g", "dcc-st-souvenirs"); ["dcc-st-s-danger", "dcc-st-s-peut"].forEach(function (c) { gS.appendChild(svgST("path", c)); }); svgZ.insertBefore(gS, svgZ.querySelector(".dcc-st-bouge")); }
+    [["dcc-st-s-danger", dS.bord], ["dcc-st-s-peut", pS.bord]].forEach(function (x) { var pa = gS.querySelector("." + x[0]); if (pa.getAttribute("d") !== x[1]) pa.setAttribute("d", x[1]); });
+    h.dccSouvenir = zS;
+    // S3 : les fantômes, au-dessus des pions et des masques (couche des jauges)
+    var svgJ = j.querySelector("svg"), gF = svgJ.querySelector(".dcc-st-fantomes");
+    if (!gF) gF = svgJ.appendChild(svgST("g", "dcc-st-fantomes"));
+    var sigF = fantomesST.map(function (f) { return f.x + "," + f.y + "," + ST.age(t - f.t); }).join(";");
+    if (gF.getAttribute("data-sig") !== sigF) {
+      gF.setAttribute("data-sig", sigF);
+      gF.textContent = "";
+      fantomesST.forEach(function (f) {
+        var g = svgST("g", "dcc-st-fantome"), o = svgST("circle"), a = svgST("text"), X = f.x * CASE_ST, Y = f.y * CASE_ST;
+        o.setAttribute("cx", X + 12.5); o.setAttribute("cy", Y + 12.5); o.setAttribute("r", "9");
+        a.setAttribute("x", X + 12.5); a.setAttribute("y", Y + 24); a.textContent = ST.age(t - f.t);
+        g.style.opacity = String(Math.max(.3, 1 - (t - f.t) / (f.sortie ? ST.SORTIE_MS : ST.FANTOME_MS) * .7).toFixed(2));
+        g.append(o, a);
+        gF.appendChild(g);
+      });
+    }
+    // L'âge des fantômes avance d'une minute : un nouveau dessin
+    clearTimeout(ageST);
+    if (fantomesST.length) ageST = setTimeout(function () { sigST = ""; majZonesST(); }, 60000);
+  }
+  // Z5 : le niveau en haut à gauche de la carte ; à l'entrée, la première raison à côté pendant 6 s. Il prend le survol (sa
+  // bulle dit toutes les raisons), pas les clics de la carte au-delà de sa petite surface
+  function risqueAfficheST(cc, entree) {
+    var b = cc.querySelector(":scope > .dcc-st-risque"), r = risqueST;
+    if (!r) { if (b) b.remove(); return; }
+    if (!b) { b = el("div", "dcc-st-risque"); b.setAttribute("role", "note"); if (nos) nos.add(b); cc.appendChild(b); }
+    b.setAttribute("data-niveau", r.niveau);
+    b.textContent = "";
+    b.append(el("b", null, r.nom), el("span", "dcc-st-risque-pourquoi", " · " + r.raisons[0]));
+    b.title = "D'après ce que tu as vu et vécu ici : " + r.raisons.join(" · ");
+    b.setAttribute("aria-label", "Ce lieu : " + r.nom + ". " + r.raisons.join(", ") + ".");
+    b.toggleAttribute("data-ouvert", !!entree);
+    clearTimeout(risqueAfficheST.t);
+    if (entree) risqueAfficheST.t = setTimeout(function () { b.removeAttribute("data-ouvert"); }, 6000);
+  }
+  // Ce que la mémoire sait de la case c (survol) : un fantôme, ou une trace de combat
+  function memoireSousST(c) {
+    if (!c) return null;
+    var f = fantomesST.filter(function (x) { return x.x === c.x && x.y === c.y; })[0];
+    if (f) return { f: f };
+    var z = tracesST.filter(function (x) { return x.x === c.x && x.y === c.y; });
+    return z.length ? { z: z } : null;
   }
   // Lot S+Z (Z3) : la case vide sous la souris, cerclée de rouge si elle est dans la zone d'une créature à l'arrêt, d'ambre si
   // elle est dans une bande « peut-être » ; rien sur ta case ni hors zone. Pas de trajet tracé : le jeu le calcule chez lui
   function destinationST(h, c) {
     var path = h.querySelector(".dcc-st-dest"), z = h.dccZone, k = c ? c.x + "_" + c.y : "";
     if (!path) return;
-    var sorte = k && z && !(moiST && moiST.x === c.x && moiST.y === c.y) ? z.danger[k] ? "danger" : z.peutEtre[k] ? "peut" : "" : "";
+    var zs = h.dccSouvenir, libre = k && !(moiST && moiST.x === c.x && moiST.y === c.y);
+    var sorte = libre && z ? z.danger[k] ? "danger" : z.peutEtre[k] ? "peut" : "" : "";
+    // (lot Mémoire : la zone d'une créature que tu ne vois plus, en pointillé)
+    if (!sorte && libre && zs && (zs.danger[k] || zs.peutEtre[k])) sorte = "souvenir";
     var d = sorte ? "M" + (c.x * CASE_ST + 2.5) + " " + (c.y * CASE_ST + 12.5) + "a10 10 0 1 0 20 0a10 10 0 1 0 -20 0" : "";
     if (path.getAttribute("d") !== d) path.setAttribute("d", d);
     if ((path.getAttribute("data-sorte") || "") !== sorte) path.setAttribute("data-sorte", sorte);
@@ -6190,11 +6471,9 @@
   // d'affiché), et le nombre de parties du lieu que le jeu recouvre (#masques_carte .masque visibles). DC Confort ne regarde
   // jamais sous un masque : il dit seulement que ces parties ne se voient pas d'ici. Pas de clic pris
   var NOMS_LUMIERE = { 1: "Noir", 2: "Très sombre", 3: "Sombre", 4: "Pénombre" };
-  function masquesVisiblesST() {
-    return Array.prototype.filter.call(document.querySelectorAll("#zone_carte #masques_carte .masque"), function (m) { return getComputedStyle(m).display !== "none"; }).length;
-  }
-  function lumiereST(cc, lignes) {
-    var v = visionST(), nb = masquesVisiblesST(), b = cc.querySelector(":scope > .dcc-st-lumiere");
+  // (nb : le nombre de parties recouvertes, lu par vueST au début du passage)
+  function lumiereST(cc, lignes, nb) {
+    var v = visionST(), b = cc.querySelector(":scope > .dcc-st-lumiere");
     var sombre = v !== null && v >= 1 && v <= 4, sig = (sombre ? v : "") + "|" + nb;
     if (!sombre && !nb) { if (b) b.remove(); return; }
     if (!b) { b = el("div", "dcc-st-lumiere"); b.setAttribute("role", "note"); if (nos) nos.add(b); cc.appendChild(b); }
@@ -6216,13 +6495,35 @@
     var cc = document.querySelector("#zone_carte #carte_cases"), h = cc && cc.querySelector(":scope > .dcc-st");
     var cible = c && creaturesST.filter(function (x) { return x.x === c.x && x.y === c.y; })[0] || null;
     if (h) destinationST(h, cible ? null : c);
-    var cle = cible ? cible.x + "," + cible.y + cible.cle : "";
+    var mem = cible ? null : memoireSousST(c);
+    var cle = cible ? cible.x + "," + cible.y + cible.cle : mem ? "m" + c.x + "," + c.y : "";
     if (!force && h && (h.getAttribute("data-survol") || "") === cle) return;
     survolST = c;
     if (!h) return;
     if (cle) h.setAttribute("data-survol", cle); else h.removeAttribute("data-survol");
     var path = h.querySelector(".dcc-st-cible"), f = hautST(cc).fiche;
-    if (!cible) { path.setAttribute("d", ""); f.hidden = true; return; }
+    if (!cible) {
+      path.setAttribute("d", "");
+      if (!mem) { f.hidden = true; return; }
+      // Lot Mémoire : un fantôme (S3) ou une trace de combat (Z4) sous la souris
+      var ST0 = window.DCC_ST, maint = Date.now(), m1 = el("span", "dcc-st-l1"), m2 = el("span", "dcc-st-l2");
+      f.textContent = "";
+      if (mem.f) {
+        m1.appendChild(el("b", null, nomCreatureST(mem.f)));
+        m1.appendChild(el("span", "dcc-st-toi", " · vue ici il y a " + ST0.age(maint - mem.f.t).replace("à l'instant", "moins d'une minute")));
+        m2.textContent = (mem.f.sortie ? "sortie de ce que la carte te montre" : "dernière case connue · pas visible d'ici") + " · sa zone d'alors en pointillé : elle a pu bouger";
+      } else {
+        m1.appendChild(el("b", null, mem.z.length > 1 ? mem.z.length + " combats ici" : "Combat ici"));
+        m2.textContent = mem.z.slice(-3).reverse().map(function (z) { return ST0.texteTrace(z, maint); }).join(" · ");
+      }
+      f.append(m1, m2);
+      f.toggleAttribute("data-bas", c.y < 2);
+      f.style.top = (c.y < 2 ? (c.y + 1) * CASE_ST + 4 : c.y * CASE_ST - 4) + "px";
+      f.hidden = false;
+      var tt = h.dccTaille || { cols: 21, lignes: 21 }, lg = f.offsetWidth, cx0 = c.x * CASE_ST + CASE_ST / 2;
+      f.style.left = Math.max(lg / 2 + 2, Math.min(tt.cols * CASE_ST - lg / 2 - 2, cx0)) + "px";
+      return;
+    }
     var ST = window.DCC_ST, t = h.dccTaille || { cols: 21, lignes: 21 }, z = ST.cases([cible], t.cols, t.lignes);
     // Le contour de sa zone entière (danger et bande), pour la voir seule parmi les autres
     Object.keys(z.peutEtre).forEach(function (k) { z.danger[k] = true; });
@@ -6262,7 +6563,8 @@
   var survolPrevuST = false, dernierEvST = null;
   document.addEventListener("mousemove", function (e) {
     dernierEvST = e;
-    if (survolPrevuST || !creaturesST.length) { if (!creaturesST.length && survolST) survolerST(null); return; }
+    var rien = !creaturesST.length && !fantomesST.length && !tracesST.length;
+    if (survolPrevuST || rien) { if (rien && survolST) survolerST(null); return; }
     survolPrevuST = true;
     requestAnimationFrame(function () {
       survolPrevuST = false;
@@ -6367,6 +6669,11 @@
     if (!adv.length) return;
     var ST = window.DCC_ST, m = mesureST, faits = 0;
     mesureST = null;
+    // Lot Mémoire (Z4) : la trace de ce combat, sur ta case de la dernière carte vue avant lui
+    if (memST && m.av.lieu && m.av.moi) {
+      var vu = m.av.creatures.filter(function (x) { return x.nom && adv.some(function (n) { return egal(x.nom, n); }); })[0];
+      if (ST.tracer(memST, m.av.lieu, m.av.moi.x, m.av.moi.y, adv, vu ? vu.cle : null, m.t)) memChangeST();
+    }
     adv.forEach(function (nom) {
       var c = m.av.creatures.filter(function (x) { return x.nom && egal(x.nom, nom); })[0];
       if (!c) return;
@@ -6383,20 +6690,26 @@
   // jusqu'à 5 min ; le survol d'un pion tire un fil vers ceux à qui il a parlé ces 10 dernières minutes.
   var repliques = Object.create(null), adresses = Object.create(null), FRAIS_MS = 120000, TIEDE_MS = 300000, ADRESSE_MS = 600000;
   function noterRepliques(lot) {
-    var vu = false, maintenant = Date.now();
+    var maintenant = Date.now(), qui = Object.create(null);
     lot.forEach(function (ligne) {
       if (!ligne.isConnected || ligne.classList.contains("semi_transparent")) return;
       var nom = ligne.getAttribute("data-dcc-auteur");
       if (!nom) return;
       repliques[cleNom(nom)] = maintenant;
-      vu = true;
+      qui[cleNom(nom)] = true;
       var lien = ligne.querySelector(".linkable"), a = lien ? lien.textContent.split("@") : [], vers = a.length === 2 ? a[1].trim() : "";
       if (vers && vers.length <= 40 && !egal(vers, nom)) {
         (adresses[cleNom(nom)] = adresses[cleNom(nom)] || Object.create(null))[cleNom(vers)] = { nom: vers, t: maintenant };
         (adresses[cleNom(vers)] = adresses[cleNom(vers)] || Object.create(null))[cleNom(nom)] = { nom: nom, t: maintenant };
       }
     });
-    if (vu && carteActive("pions")) majPions();
+    // Optimisation du 06/12/2026 : les pions ne sont refaits (ordre d'une pile, âge du nom) que si l'un de ceux qui viennent
+    // de parler est sur la carte ; avant, chaque réplique du salon les refaisait tous, et relançait le placement des noms
+    if (!Object.keys(qui).length || !carteActive("pions")) return;
+    var surCarte = Array.prototype.some.call(document.querySelectorAll("#zone_carte .icon_perso > .dcc-pion"), function (c) {
+      return (c.dccNoms || []).some(function (n) { return n && qui[cleNom(n)]; });
+    });
+    if (surCarte) majPions();
   }
   function ordonnerNoms(noms) {
     var maintenant = Date.now();
@@ -15005,6 +15318,11 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.144.0", "Souterrains : mémoire (lot Mémoire)", [
+      ["144-fantome", "Souterrains : passe dans une autre partie d'un lieu où une créature était visible : un cercle en pointillé reste à sa dernière case, avec son âge (« 2 min »), au-dessus du masque ; au survol, « vue ici il y a 2 min · pas visible d'ici » ; sa zone d'alors reste tracée en pointillé rouge, la marge sous ta croix la compte (« · souvenir ») et viser une case dedans la marque ; il pâlit et part en 10 min. Une créature qui sort de ta vue sans que tu changes de partie (ombre, porte) : même chose, 3 min. Rien pendant un combat ni dans la minute qui suit"],
+      ["144-trace", "Souterrains : après un combat commencé contre toi, une petite croix rose au coin de la case où tu étais ; au survol, « Combat contre toi : Rat, il y a 5 min »"],
+      ["144-risque", "Souterrains : en entrant dans un lieu déjà visité, en haut à gauche de la carte « Calme », « Fréquenté » ou « Dangereux » avec sa première raison pendant 6 s ; au survol, toutes les raisons (combats en 7 j, créatures vues ici, coups reçus, visites) ; rien dans un lieu où tu n'es jamais venue ; « Effacer le carnet » efface aussi cette mémoire"],
+      ["144-croix", "Souterrains (optimisation) : la marge sous ta croix et les jauges suivent tes pas ; si elles restent à ton ancienne case après un déplacement, le dire"]]],
     ["0.143.1", "Skwik : le menu Paramètres reste fermé", [
       ["1431-survol", "Skwik : le pointeur sur « Skwik » ou sur la cloche n'ouvre plus le menu Paramètres du jeu par-dessus le panneau ; le survol du mot « Paramètres » l'ouvre toujours"]]],
     ["0.143.0", "Skwik : lire, médias, notifications (lots K5 + K6 + K7)", [
@@ -15380,8 +15698,10 @@
   function verifierPresse() {
     var tr = document.querySelector("#combat_header #combat_barre_text .temps_restant"), ouvert = enCombat && !!tr && getComputedStyle(tr).display !== "none";
     var sp = tr && tr.querySelector("span"), s = sp ? parseInt(sp.textContent, 10) : NaN;
-    var attend = (affiche("#combat_zone_affichage .attente") || affiche("#combat_zone_affichage_desc .attente")) && !affiche("#combat_zone_affichage_desc .action_prepare");
-    var presse = ouvert && attend && s >= 0 && s <= SECONDES_PRESSE;
+    // (optimisation du 06/12/2026 : ce qui est affiché ne se lit que dans les dernières secondes ; avant, deux fois par
+    // seconde pendant tout le tour, chaque lecture forçant une mise en page)
+    var presse = ouvert && s >= 0 && s <= SECONDES_PRESSE
+      && (affiche("#combat_zone_affichage .attente") || affiche("#combat_zone_affichage_desc .attente")) && !affiche("#combat_zone_affichage_desc .action_prepare");
     if (racine.classList.contains("dcc-combat-presse") !== presse) racine.classList.toggle("dcc-combat-presse", presse);
     if (presse && !presseSonnee) { presseSonnee = true; if (sons) sons.jouer("presse"); }
     if (!ouvert) { presseSonnee = false; if (suiviPresse) { clearInterval(suiviPresse); suiviPresse = null; } }
@@ -15421,6 +15741,8 @@
     if (oui && sons) sons.jouer("combat");
     if (oui) debutCombatST();
     if (!oui) { archiverCombat(); coupsLus = Object.create(null); cleCombat = ""; }
+    // (lot Mémoire : les créatures disparues pendant ce combat ne laissent pas de fantôme, elles ont pu être vaincues)
+    finCombatST = Date.now();
     majSectionEtat();
   }
 
@@ -15685,6 +16007,9 @@
       effacerCarnetT = 0;
       carnetST = ST.carnetNeuf();
       carnetChange();
+      // Lot Mémoire : les traces de combat et le niveau des lieux partent avec le carnet
+      memST = ST.memoireNeuve(); fantST = null; lieuMemST = null;
+      memChangeST();
       sigST = "";
       etape("souterrains", majZonesST);
       det.replaceWith(sectionCarnetST());
