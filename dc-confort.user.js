@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.144.0
+// @version      0.145.0
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Rend l'écran de Dreadcast et son forum plus lisibles. Le Courrier, façon DDM V2, lit les messages auprès du jeu et envoie tes réponses, à ta demande seulement.
@@ -48,7 +48,7 @@
    Repères du jeu : DOM-JEU.md (relevés du 23 et du 24/10/2026). */
 (function () {
   "use strict";
-  var VERSION = "0.144.0";
+  var VERSION = "0.145.0";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -3270,7 +3270,8 @@
     "html.dcc-maquette.dcc-focus #zone_gauche { visibility: hidden; overflow: hidden; }",
     "@media (max-height: 800px) {",
     "  html.dcc-maquette #sliderGame > .swiper-wrapper { gap: 8px; padding: 4px 8px 8px; }",
-    "  html.dcc-maquette #zone_gauche_inventaire { gap: 6px; }",
+    // (4 px : à 1366 × 768, fiche, équipement, registre et quêtes dépassaient la colonne de 4 px, lot N du 07/12/2026)
+    "  html.dcc-maquette #zone_gauche_inventaire { gap: 4px; }",
     "  html.dcc-maquette #zone_fiche { padding: 8px 10px 6px !important; }",
     "  html.dcc-maquette #zone_fiche #statistiques ul > li { height: 19px !important; }",
     "  html.dcc-maquette :is(#zone_quete, #zone_travail_logement) { padding: 4px 8px !important; }",
@@ -4687,6 +4688,34 @@
     "html.dcc-maquette #db_combat #combattant_sup:hover { border-color: rgb(var(--dcc-filet-rvb) / .55) !important; background: rgb(255 255 255 / .09) !important; }",
     "html.dcc-maquette #db_combat #combattant_sup * { position: static !important; width: auto !important; height: auto !important; margin: 0 !important; padding: 0 !important; background: none !important;",
     "  color: inherit !important; font: inherit !important; letter-spacing: inherit !important; text-transform: inherit !important; font-variant: normal !important; white-space: nowrap; }"
+  ]);
+  // ---------- Lot N (07/12/2026, ta demande : « les noms des logements ou des postes peuvent tout faire bugger s'ils sont
+  // trop longs ») : un nom venu du jeu tient dans sa case. Une ligne au plus pour un nom, trois pour l'emploi (entreprise et
+  // poste), deux pour le titre ; un mot sans espace se coupe (overflow-wrap) ; ce qui est coupé finit par « … » et se lit en
+  // entier au survol (bulle .dcc-nom-entier, majNomEntier). Mesuré avec tests/test-noms-longs.js : avant, un emploi long
+  // poussait le logement et les quêtes hors de l'écran, un nom sans espace s'écrivait sur la barre d'actions.
+  CSS_V3 = CSS_V3.concat([
+    "html.dcc-maquette #zone_travail_logement #zone_travail > p { display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }",
+    // (écran bas : 2 lignes, la colonne de gauche n'a pas de place à rendre)
+    "@media (max-height: 800px) { html.dcc-maquette #zone_travail_logement #zone_travail > p { -webkit-line-clamp: 2; } }",
+    "html.dcc-maquette #zone_travail_logement #zone_logement > :is(p, #liste_habitations) { max-width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    "html.dcc-maquette #zone_fiche #txt_pseudo { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    "html.dcc-maquette #zone_fiche #txt_titre { min-width: 0; display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }",
+    "html.dcc-maquette #zone_fiche #txt_titre > span { display: inline !important; }",
+    "@media (max-height: 800px) { html.dcc-maquette #zone_fiche #txt_titre { -webkit-line-clamp: 1; } }",
+    // L'adresse du lieu : le jeu la pose en absolu dans le coin haut droit de la plaque (#lieu_actuel .titre2 { position:
+    // absolute; top: 0; right: 25px }), sur la description, même courte (relevé du 07/12/2026). Elle flotte à droite : la
+    // description s'écarte d'elle au lieu de passer dessous, la plaque ne change pas de hauteur (l'échelle de la carte non plus)
+    "html.dcc-maquette #lieu_actuel .titre2 { position: static !important; float: right; max-width: 45%; margin: 0 6px 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    // Un mot sans espace dans une réplique (une adresse collée) se coupe au bord du chat (les titres et auteurs de la liste
+    // des conversations le sont déjà, d'un « … »)
+    "html.dcc-maquette #chatContent > * { overflow-wrap: anywhere; }",
+    "html.dcc-maquette #bandeau li.dcc-lieu { max-width: 24vw; overflow: hidden; text-overflow: ellipsis; }",
+    // La bulle du nom entier
+    ".dcc-nom-entier { position: fixed; z-index: calc(var(--dcc-z-palette) + 380); box-sizing: border-box; max-width: min(340px, calc(100vw - 16px)); padding: 6px 10px; pointer-events: none;",
+    "  border: 1px solid rgb(var(--dcc-filet-rvb) / .3); border-radius: 8px; background: var(--dcc-menu); box-shadow: 0 10px 26px rgb(0 0 0 / .55); color: var(--dcc-t1);",
+    "  font: 12px/1.4 'Segoe UI', Arial, sans-serif; white-space: pre-line; overflow-wrap: anywhere; text-align: left; }",
+    ".dcc-nom-entier[hidden] { display: none; }"
   ]);
   // ---------- Styles du niveau Confort : lisibilité seulement, sans changer la disposition du jeu ----------
   var CSS = [
@@ -13542,6 +13571,66 @@
     if (sorteLieuVue && s !== sorteLieuVue && sons && reglages.ambiance === "douce") sons.jouer("lieu");
     sorteLieuVue = s;
   }
+  // Lot N (07/12/2026) : un nom coupé par la Maquette (« … », lignes au plus) se lit en entier au survol, dans une bulle
+  // sous lui. Rien ne paraît si le nom tient en entier. Un seul écouteur ; la taille n'est lue qu'au survol, 250 ms après
+  // l'arrêt du pointeur sur la case (rien pendant la frappe ni au repos). Le texte des cases à « pointer-events: none »
+  // (emploi, logement) est trouvé depuis leur ligne, que le pointeur survole.
+  var NOMS_COUPES = [
+    ["#zone_travail", ["#zone_travail > p"]],
+    ["#zone_logement", ["#zone_logement > p", "#liste_habitations"]],
+    ["#lieu_actuel .titre2", ["#lieu_actuel .titre2"]],
+    ["#zone_fiche #txt_titre", ["#zone_fiche #txt_titre"]],
+    ["#zone_fiche #txt_pseudo", ["#zone_fiche #txt_pseudo"]],
+    ["#bandeau li.dcc-lieu", ["#bandeau li.dcc-lieu"]]
+  ];
+  var SEL_NOMS_COUPES = NOMS_COUPES.map(function (n) { return n[0]; }).join(", ");
+  var nomEntier = null, nomEntierCase = null, nomEntierMinuterie = 0;
+  function texteNom(x) {
+    var t = x.textContent.replace(/\s+/g, " ").trim();
+    // L'emploi : « Entreprise : … Poste : … », sur deux lignes
+    return x.matches("#zone_travail > p") ? t.replace(/\s*Poste\s*:/, "\nPoste :") : t;
+  }
+  function estCoupe(x) { return x.getClientRects().length > 0 && (x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 1); }
+  function cacherNomEntier() {
+    clearTimeout(nomEntierMinuterie);
+    nomEntierCase = null;
+    if (nomEntier && !nomEntier.hidden) nomEntier.hidden = true;
+  }
+  function montrerNomEntier(cas) {
+    if (!racine.classList.contains("dcc-maquette") || !cas.isConnected) return;
+    var regle = NOMS_COUPES.filter(function (n) { return cas.matches(n[0]); })[0];
+    if (!regle) return;
+    var coupes = [];
+    regle[1].forEach(function (s) { var x = document.querySelector(s); if (x && estCoupe(x)) coupes.push(texteNom(x)); });
+    if (!coupes.length) return;
+    if (!nomEntier) {
+      nomEntier = el("div", "dcc-nom-entier");
+      nomEntier.setAttribute("role", "tooltip");
+      nomEntier.hidden = true;
+      document.body.appendChild(nomEntier);
+    }
+    nomEntier.textContent = coupes.join("\n");
+    var etaitCachee = nomEntier.hidden;
+    nomEntier.hidden = false;
+    // Sous la case, ou au-dessus s'il manque la place ; jamais hors de l'écran
+    var r = cas.getBoundingClientRect(), w = nomEntier.offsetWidth, h = nomEntier.offsetHeight;
+    var y = r.bottom + 6 + h <= window.innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - h);
+    nomEntier.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.left))) + "px";
+    nomEntier.style.top = Math.round(y) + "px";
+    if (etaitCachee) animer(nomEntier, [{ opacity: 0, offset: 0 }], MV.court);
+  }
+  document.addEventListener("pointerover", function (ev) {
+    if (!racine.classList.contains("dcc-maquette")) return;
+    var cas = ev.target && ev.target.closest ? ev.target.closest(SEL_NOMS_COUPES) : null;
+    if (cas === nomEntierCase) return;
+    cacherNomEntier();
+    if (!cas) return;
+    nomEntierCase = cas;
+    nomEntierMinuterie = setTimeout(function () { if (nomEntierCase === cas) montrerNomEntier(cas); }, 250);
+  }, { passive: true });
+  ["pointerdown", "keydown", "scroll"].forEach(function (t) { window.addEventListener(t, cacherNomEntier, { passive: true, capture: true }); });
+  document.documentElement.addEventListener("pointerleave", cacherNomEntier);
+
   // Le carton de lieu (lot E, 16/11/2026) : quand le nom du lieu change (#lieu_actuel .titre1, tel que le jeu l'écrit), il
   // s'inscrit une fois sur le bas de la carte avec l'adresse, puis s'efface. Pas au chargement de la page, pas en combat ni
   // sous « Mouvement : aucun » (mouvementPermis), et pas plus d'un toutes les 8 secondes : marcher vite n'en fait pas une
@@ -15318,6 +15407,10 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.145.0", "Noms longs (lot N)", [
+      ["145-emploi", "Registre : un emploi long (entreprise et poste) tient sur 3 lignes au plus, finies par « … » ; le logement et les quêtes restent à l'écran ; au survol de la ligne, une bulle donne l'entreprise et le poste en entier"],
+      ["145-lieu", "Plaque du lieu (sous la carte) : l'adresse ne s'écrit plus sur la description, elle se range à droite sur une ligne ; trop longue, elle finit par « … » et se lit en entier au survol"],
+      ["145-titre", "Fiche : ton titre tient sur 2 lignes au plus ; un mot très long dans le chat se coupe au bord au lieu de dépasser"]]],
     ["0.144.0", "Souterrains : mémoire (lot Mémoire)", [
       ["144-fantome", "Souterrains : passe dans une autre partie d'un lieu où une créature était visible : un cercle en pointillé reste à sa dernière case, avec son âge (« 2 min »), au-dessus du masque ; au survol, « vue ici il y a 2 min · pas visible d'ici » ; sa zone d'alors reste tracée en pointillé rouge, la marge sous ta croix la compte (« · souvenir ») et viser une case dedans la marque ; il pâlit et part en 10 min. Une créature qui sort de ta vue sans que tu changes de partie (ombre, porte) : même chose, 3 min. Rien pendant un combat ni dans la minute qui suit"],
       ["144-trace", "Souterrains : après un combat commencé contre toi, une petite croix rose au coin de la case où tu étais ; au survol, « Combat contre toi : Rat, il y a 5 min »"],
