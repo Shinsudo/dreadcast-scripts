@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.146.1
+// @version      0.147.0
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Rend l'écran de Dreadcast et son forum plus lisibles. Le Courrier, façon DDM V2, lit les messages auprès du jeu et envoie tes réponses, à ta demande seulement.
@@ -48,7 +48,7 @@
    Repères du jeu : DOM-JEU.md (relevés du 23 et du 24/10/2026). */
 (function () {
   "use strict";
-  var VERSION = "0.146.1";
+  var VERSION = "0.147.0";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -1822,6 +1822,162 @@
     memoireNeuve: memoireNeuve, memoireLue: memoireLue, visiter: visiter, tracer: tracer, traces: traces, texteTrace: texteTrace, risque: risque };
 })(window);
   /* souterrains:fin */
+  /* cartes:debut */
+/* DC Confort — cartes du terminal DAI (lot 1 des propositions du 10/12/2026, PROPOSITIONS-CARTES-2026-12-10.md).
+   Le terminal DAI (terminal portable › Terminal de la DAI, fenêtre #db_imperial_data) charge trois images du serveur,
+   /Admin/Map/Buildings, /Admin/Map/Crystals et /Admin/Map/Quality : 400 × 400 px, une case du secteur = un carré de 4 px,
+   sur la même grille que la carte du secteur du jeu (relevés en jeu du 10/12/2026). Le script lit ces images quand le jeu
+   les a chargées, sans rien demander au serveur ; ce module, pur, en tire une grille de 100 × 100 cases et calcule ce que
+   l'écran montre : la zone riche la plus proche, sa direction, l'âge du relevé. Il lit aussi ta position dans les réponses
+   du jeu (<coordonnees x y>, le secteur du lieu) et les lieux des listes de la carte du secteur. */
+(function (racine) {
+  "use strict";
+  var N = 100, PAS = 4;
+  // Les couleurs des images du jeu (relevé du 10/12/2026). Bâtiments : 0 hors de la ville, 1 rue, 2 case riveraine, 3 entrée
+  // d'un lieu. Cristaux : 0 rien (le noir des rues et des cases vides), 1 à 6 du jaune pâle au violet. Qualité : 1 à 3.
+  var FOND = 0x002f46;
+  var PALETTES = {
+    batiments: [[FOND, 0], [0x000000, 1], [0xc70039, 2], [0xfaf9a5, 3]],
+    cristaux: [[FOND, 0], [0x000000, 0], [0xfaf9a5, 1], [0xffc300, 2], [0xff5733, 3], [0xc70039, 4], [0x900c3f, 5], [0x581845, 6]],
+    qualite: [[FOND, 0], [0x000000, 0], [0xffc300, 1], [0xc70039, 2], [0x581845, 3]]
+  };
+  var CRANS = { batiments: 3, cristaux: 6, qualite: 3 };
+  var RICHE = 5;            // à partir de ce cran, la boussole parle de « Farin riche »
+  var AGE_FRAIS = 3600e3, AGE_VIEUX = 4 * 3600e3;   // seuils d'âge (relevé 0 bis : une dizaine de cases changent en 47 min)
+  var NOIR = 255;           // une couleur que la palette ne connaît pas
+
+  // La couleur la plus proche de la palette, si elle l'est vraiment (écart de 40 au plus par composante, au carré)
+  function cran(sorte, r, g, b) {
+    var p = PALETTES[sorte], meilleur = NOIR, ecart = 3 * 40 * 40 + 1;
+    for (var i = 0; i < p.length; i++) {
+      var c = p[i][0], dr = r - (c >> 16 & 255), dg = g - (c >> 8 & 255), db = b - (c & 255), e = dr * dr + dg * dg + db * db;
+      if (e < ecart) { ecart = e; meilleur = p[i][1]; }
+    }
+    return meilleur;
+  }
+  // Une image du terminal (ses pixels RGBA) → une valeur par case, lue au milieu de son carré (4x + 2, 4y + 2) : certains
+  // détails du jeu sont décalés d'un pixel, le milieu tombe dans tous
+  function grille(sorte, px, w, h) {
+    var g = new Uint8Array(N * N), inconnus = 0;
+    if (!px || w < N * PAS || h < N * PAS) return null;
+    for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) {
+      var i = ((y * PAS + 2) * w + x * PAS + 2) * 4, v = cran(sorte, px[i], px[i + 1], px[i + 2]);
+      if (v === NOIR) { inconnus++; v = 0; }
+      g[y * N + x] = v;
+    }
+    return { g: g, inconnus: inconnus };
+  }
+  // Rangement compact : « valeur en base 36, puis nombre de répétitions », suites séparées par des virgules
+  function compacter(g) {
+    var s = [], i = 0;
+    while (i < g.length) { var j = i; while (j < g.length && g[j] === g[i]) j++; s.push(g[i].toString(36) + (j - i > 1 ? "." + (j - i) : "")); i = j; }
+    return s.join(",");
+  }
+  function deplier(s) {
+    if (typeof s !== "string" || !s) return null;
+    var g = new Uint8Array(N * N), k = 0, morceaux = s.split(",");
+    for (var m = 0; m < morceaux.length; m++) {
+      var p = morceaux[m].split("."), v = parseInt(p[0], 36), n = p.length > 1 ? parseInt(p[1], 10) : 1;
+      if (!(v >= 0 && v < 256) || !(n > 0) || k + n > g.length) return null;
+      g.fill(v, k, k + n); k += n;
+    }
+    return k === g.length ? g : null;
+  }
+  function empreinte(g) { var h = 2166136261; for (var i = 0; i < g.length; i++) h = Math.imul(h ^ g[i], 16777619) >>> 0; return h.toString(36); }
+  // Les cases qui ont changé d'un relevé à l'autre (400 au plus, pour l'éclat)
+  function ecart(a, b) {
+    var r = [];
+    if (!a || !b || a.length !== b.length) return r;
+    for (var i = 0; i < a.length && r.length < 400; i++) if (a[i] !== b[i]) r.push(i);
+    return r;
+  }
+
+  // Ta position dans le secteur, d'après les coordonnées de la ville que le jeu envoie à chaque pas (comme lui le fait pour
+  // .carte_me : secteur 1 de 0 à 99, secteur 2 décalé de 100 en x, secteurs 3 et 4 en dessous, décalés de 101 en y)
+  var DECALAGES = { 1: [0, 0], 2: [100, 0], 3: [1, 101], 4: [101, 101] };
+  function localDe(x, y, secteur) {
+    var d = DECALAGES[secteur];
+    if (!d || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    var lx = x - d[0], ly = y - d[1];
+    return lx >= 0 && ly >= 0 && lx < N && ly < N ? { x: lx, y: ly, secteur: Number(secteur) } : null;
+  }
+  function attribut(balise, nom) { var m = new RegExp("\\s" + nom + "\\s*=\\s*[\"']([^\"']*)[\"']").exec(balise); return m ? m[1] : null; }
+  // Une réponse du jeu → ta position, ou null. <coordonnees x="…" y="…"> (pas <coordonneesInside>) et <lieu … secteur="…">
+  function positionDeReponse(txt) {
+    if (typeof txt !== "string" || txt.length > 600000) return null;
+    var c = /<coordonnees(\s[^>]*)>/.exec(txt), l = /<lieu(\s[^>]*)>/.exec(txt);
+    if (!c || !l) return null;
+    var x = parseInt(attribut(c[1], "x"), 10), y = parseInt(attribut(c[1], "y"), 10), s = parseInt(attribut(l[1], "secteur"), 10);
+    return localDe(x, y, s);
+  }
+  // Les fenêtres de la carte du secteur : #db_map_2 est le secteur 1, #db_map_1 le 2, #db_map_4 le 3, #db_map_5 le 4
+  var SECTEURS_FENETRES = { db_map_2: 1, db_map_1: 2, db_map_4: 3, db_map_5: 4 };
+  // Un bouton de liste du jeu (« Afficher la direction ») → le numéro du lieu et sa case :
+  // engine.changeAction('Follow', '123'); … .css({left:396+'px', top:188+'px', display:'block'})
+  function lieuDeOnclick(s) {
+    if (typeof s !== "string") return null;
+    var id = /changeAction\(\s*'Follow'\s*,\s*'?(\d+)'?/.exec(s), g = /left\s*:\s*(-?\d+)\s*\+?\s*'px'/.exec(s), h = /top\s*:\s*(-?\d+)\s*\+?\s*'px'/.exec(s);
+    if (!id || !g || !h) return null;
+    var x = Math.round(+g[1] / PAS), y = Math.round(+h[1] / PAS);
+    return x >= 0 && y >= 0 && x < N && y < N ? { id: id[1], x: x, y: y } : null;
+  }
+
+  // La direction en huit vents, y vers le bas (le sud)
+  var VENTS = ["E", "NE", "N", "NO", "O", "SO", "S", "SE"];
+  function direction(dx, dy) {
+    if (!dx && !dy) return "";
+    var a = Math.atan2(-dy, dx), k = Math.round(a / (Math.PI / 4));
+    return VENTS[(k + 8) % 8];
+  }
+  // La case riche la plus proche de toi (distance du jeu : |dx| + |dy|), la plus riche à distance égale
+  function plusRiche(L, T, x, y, seuil) {
+    if (!L || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    seuil = seuil || RICHE;
+    var best = null;
+    for (var i = 0; i < L.length; i++) {
+      if (L[i] < seuil || (T && T[i] < 2)) continue;
+      var cx = i % N, cy = (i / N) | 0, d = Math.abs(cx - x) + Math.abs(cy - y);
+      if (!best || d < best.d || (d === best.d && L[i] > best.niveau)) best = { x: cx, y: cy, d: d, niveau: L[i] };
+    }
+    if (!best) return null;
+    best.dx = best.x - x; best.dy = best.y - y; best.dir = direction(best.dx, best.dy);
+    // Tu y es : la case riche touche la tienne (tu glanes depuis la rue, les cases riches la bordent)
+    best.ici = Math.abs(best.dx) <= 1 && Math.abs(best.dy) <= 1;
+    return best;
+  }
+  // Le niveau le plus haut des cases qui te touchent
+  function niveauIci(L, x, y) {
+    var n = 0;
+    for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+      var cx = x + dx, cy = y + dy;
+      if (cx >= 0 && cy >= 0 && cx < N && cy < N && L[cy * N + cx] > n) n = L[cy * N + cx];
+    }
+    return n;
+  }
+
+  function etatAge(ms) { return !Number.isFinite(ms) ? "aucun" : ms < AGE_FRAIS ? "frais" : ms < AGE_VIEUX ? "vieillissant" : "perime"; }
+  function texteAge(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return "";
+    var mn = Math.floor(ms / 60000);
+    return mn < 1 ? "à l'instant" : mn < 60 ? mn + " min" : mn < 1440 ? Math.floor(mn / 60) + " h" : Math.floor(mn / 1440) + " j";
+  }
+  // La ligne de la boussole, ou null quand elle doit se taire
+  function boussole(releve, pos, maint) {
+    if (!releve || !pos || pos.secteur !== releve.secteur) return null;
+    var age = maint - releve.t;
+    if (etatAge(age) === "perime") return { texte: "Relevé de " + texteAge(age) + " : rouvre le terminal DAI", perime: true };
+    var r = plusRiche(releve.L, releve.T, pos.x, pos.y, RICHE);
+    if (!r) return { texte: "Pas de zone riche sur le dernier relevé", vide: true };
+    if (r.ici) return { texte: "◆ Zone riche : tu y es · niv. " + niveauIci(releve.L, pos.x, pos.y) + "/6", ici: true, riche: r };
+    return { texte: "◆ Farin riche · " + r.d + " case" + (r.d > 1 ? "s" : "") + " " + r.dir + " · niv. " + r.niveau + "/6", dir: r.dir, riche: r };
+  }
+
+  racine.DCC_CARTES = { N: N, PAS: PAS, PALETTES: PALETTES, CRANS: CRANS, RICHE: RICHE, AGE_FRAIS: AGE_FRAIS, AGE_VIEUX: AGE_VIEUX,
+    cran: cran, grille: grille, compacter: compacter, deplier: deplier, empreinte: empreinte, ecart: ecart,
+    localDe: localDe, positionDeReponse: positionDeReponse, SECTEURS_FENETRES: SECTEURS_FENETRES, lieuDeOnclick: lieuDeOnclick,
+    direction: direction, plusRiche: plusRiche, niveauIci: niveauIci, etatAge: etatAge, texteAge: texteAge, boussole: boussole };
+})(window);
+  /* cartes:fin */
 
   // ---------- Réglages : stockage de Tampermonkey, ou du navigateur hors Tampermonkey (page de test) ----------
   var DEFAUTS = { actif: true, niveau: "confort", mouvement: "discret", texteChat: "normal", horsJeu: true, aidesChat: true, sonsChat: true, carte: true, rangerNotifs: true, volume: 60, triMessages: "recents", bulles: "tout", tailleBulles: "normale", nomsCarte: "parlent",
@@ -2276,6 +2432,21 @@
   // par majSkwik), ne se glisse plus, et prend les jetons : fond du menu, filet, accent seul pour l'état (nouveau = filet de
   // 2 px à gauche, comme les non-lus du Courrier), texte de 12 px au moins. Rien de son fonctionnement n'est touché.
   var SK = "html.dcc-maquette.dcc-cede-skwik";
+  // Cartes du terminal DAI (lot 1, 10/12/2026) : la boussole de glanage sur le cadre de la carte, le point d'âge de la touche « Carte »
+  var CSS_CARTES_DAI = kitPage([
+    "#zone_carte > K.dcc-boussole { position: absolute; z-index: 40; left: 50%; top: 12px; transform: translateX(-50%); height: 24px; padding: 0 9px; border-color: rgb(201 162 74 / .45); background-color: rgb(6 9 26 / .84);",
+    "  color: #e6c98a; font: 600 12px/1 'Bahnschrift SemiCondensed', Bahnschrift, 'Arial Narrow', sans-serif; letter-spacing: .03em; box-shadow: 0 2px 8px #0008; }",
+    "#zone_carte > K.dcc-boussole:active:not(:disabled) { transform: translateX(-50%) translateY(1px); }",
+    "#zone_carte > K.dcc-boussole:hover:not(:disabled) { border-color: rgb(201 162 74 / .8); background-color: rgb(6 9 26 / .92); }",
+    "#zone_carte > K.dcc-boussole[data-etat='ici'] { border-color: rgb(79 193 166 / .6); color: #4fc1a6; }",
+    "#zone_carte > K.dcc-boussole[data-etat='vieillissant'] { border-color: rgb(240 168 58 / .45); }",
+    "#zone_carte > K.dcc-boussole:is([data-etat='perime'], [data-etat='vide']) { border-color: rgb(125 140 163 / .4); color: #a9b6c9; font-weight: 400; }",
+    ".dcc-barre-outils K.dcc-barre-plan { position: relative; }",
+    ".dcc-barre-outils K.dcc-barre-plan[data-age]::after { content: ''; position: absolute; right: 1px; top: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--dcc-acc); }",
+    ".dcc-barre-outils K.dcc-barre-plan[data-age='vieillissant']::after { background: var(--dcc-alerte); }",
+    ".dcc-barre-outils K.dcc-barre-plan[data-age='perime']::after { background: #7d8ca3; }",
+    ".dcc-barre-outils K.dcc-barre-plan[data-age='aucun']::after { display: none; }"
+  ]);
   var CSS_SKWIK = [
     "#bandeau .dcc-skwik { display: none; }",
     SK + " #bandeau .dcc-skwik { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 0 8px; min-height: 18px; border: 0; border-radius: 8px; cursor: default; vertical-align: middle;",
@@ -5282,7 +5453,7 @@
     // Icônes dans les boutons : le trait prend la couleur du texte
     "svg.dcc-ico { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }",
     "#bandeau .dcc-cloche svg.dcc-ico { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; stroke-width: 2.5; }"
-  ]).concat(CSS_PUPITRE).concat(CSS_PASSE).concat([kitCss("page")]).concat(CSS_KIT_COMPOSANTS).concat(CSS_V3).concat(CSS_CARTE).concat(CSS_COURRIER).concat(CSS_SKWIK).join("\n");
+  ]).concat(CSS_PUPITRE).concat(CSS_PASSE).concat([kitCss("page")]).concat(CSS_KIT_COMPOSANTS).concat(CSS_V3).concat(CSS_CARTE).concat(CSS_COURRIER).concat(CSS_SKWIK).concat(CSS_CARTES_DAI).join("\n");
   var feuille = document.createElement("style");
   feuille.id = "dcc-styles";
   feuille.textContent = CSS;
@@ -11997,6 +12168,8 @@
         var txt = xhr && xhr.responseText;
         // Le jeu reprend la main tout de suite ; seules les réponses qui annoncent un objet sont lues
         if (typeof txt === "string" && txt.indexOf("Objet trouv") >= 0) setTimeout(function () { try { surReponseFouille(txt); } catch (x) { /* lecture facultative */ } }, 0);
+        // Ta position, pour la carte DAI (lot 1 des cartes) : seules les réponses qui la portent sont lues
+        if (typeof txt === "string" && txt.indexOf("<coordonnees ") >= 0) setTimeout(function () { etape("cartes", function () { surReponseCarte(txt); }); }, 0);
       });
       reponsesEcoutees = true;
     } catch (x) { /* jQuery du jeu absent : le résultat est noté sans le nom */ }
@@ -14480,7 +14653,7 @@
       outilsBarre = el("div", "dcc-barre-outils");
       outilsBarre.setAttribute("role", "toolbar");
       outilsBarre.setAttribute("aria-label", "DC Confort");
-      [["commande", "Palette de DC Confort (Ctrl K)", function () { ouvrirPalette(true); }], ["colonnes", "Focus : la carte et le chat seuls", basculerFocus],
+      [["plan", "Carte DAI (Alt+M)", function () { ouvrirCarte(!carteOuverte); }], ["commande", "Palette de DC Confort (Ctrl K)", function () { ouvrirPalette(true); }], ["colonnes", "Focus : la carte et le chat seuls", basculerFocus],
         ["curseurs", "Réglages de DC Confort", function () { ouvrirPanneau(true); }]].forEach(function (d) {
         var b = k(el("button", "dcc-barre-" + d[0]), "icone");
         b.type = "button"; b.title = d[1]; b.setAttribute("aria-label", d[1]);
@@ -14489,6 +14662,7 @@
         outilsBarre.appendChild(b);
       });
       document.body.appendChild(outilsBarre);
+      majToucheCarte();
     }
     majMiniMoi();
     var bf = outilsBarre.querySelector(".dcc-barre-colonnes"), pf = String(!!reglages.focus);
@@ -15343,6 +15517,7 @@
     var l = [], f = function (g, t, a, faire) { l.push({ g: g, t: t, a: a || "", faire: faire }); };
     f("DC Confort", "Réglages de DC Confort", "Alt+Maj+C", function () { ouvrirPanneau(true); });
     f("DC Confort", "Historique du chat", "7 jours, recherche", function () { ouvrirHistorique(true); });
+    entreesCarte(f, false);
     f("Aide", "Raccourcis clavier", "palette, fenêtres, chat, réglages", ouvrirTouches);
     f("Aide", "Points à vérifier en jeu", resteRecette() ? resteRecette() + " pas encore vus, version par version" : "tout a été vu", ouvrirRecette);
     f("Courrier", alertesBureau ? "Couper les alertes sur le bureau" : "Alertes sur le bureau", alertesBureau ? "messages et mentions, onglet caché" : "un message ou ton nom cité, quand l'onglet du jeu est caché", basculerAlertes);
@@ -15419,6 +15594,7 @@
       f("Conversation", t || "(sans titre)", a, function () { ouvrirConv(id); });
     });
     Array.prototype.forEach.call(document.querySelectorAll("#zone_dataBox > .dataBox"), function (b) { var t = b.querySelector(".head .title"); if (t && t.textContent.trim()) aller(t.textContent.trim().slice(0, 50), b, "fenêtre ouverte"); });
+    entreesCarte(f, true);
     return l;
   }
   // Les entrées sont relevées une fois à l'ouverture (la palette est modale, la page ne bouge pas sous elle) ; la frappe ne
@@ -15536,7 +15712,7 @@
   }
   // Les raccourcis clavier de DC Confort, en une fiche (palette, « Raccourcis clavier ») ; Échap ou un clic à côté la ferme
   var ficheTouches = null;
-  var TOUCHES = [["Ctrl K", "Palette : chercher une action, une fenêtre, un réglage"], ["Alt Maj C", "Réglages de DC Confort"], ["Ctrl + point", "En scène : Focus, Ne pas déranger et noms de tous ; le refaire rend tes réglages"],
+  var TOUCHES = [["Ctrl K", "Palette : chercher une action, une fenêtre, un réglage"], ["Alt Maj C", "Réglages de DC Confort"], ["Alt M", "Carte du terminal DAI : Farin, ta position ; Ctrl K › un lieu le montre"], ["Ctrl + point", "En scène : Focus, Ne pas déranger et noms de tous ; le refaire rend tes réglages"],
     ["Alt ← ↑ → ↓", "Déplacer la fenêtre active de 10 px (Maj : 1 px)"], ["Double-clic sur un en-tête", "Réduire la fenêtre (barre « Réduites » en bas)"],
     ["Échap", "Fermer la palette ou le panneau, annuler un glisser de fenêtre"], ["/ puis un nom, Tab", "Dans le chat : insérer un de tes modèles"],
     ["*sourit*", "Dans une réplique : devient une action"], ["Ctrl+Entrée", "Valider un import de réglages"]];
@@ -15564,6 +15740,13 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.147.0", "Cartes du terminal DAI (lot 1)", [
+      ["147-releve", "Ouvre le terminal DAI (terminal portable › Terminal de la DAI) puis Alt+M : la fenêtre Carte montre le secteur, « relevé à l'instant », les rues et le Farin en couleurs ; aucune requête de plus (F12 › Réseau)"],
+      ["147-moi", "Fais quelques pas en ville : ton point bleu suit sur la fenêtre Carte, sans recharger"],
+      ["147-age", "Une heure plus tard, la touche Carte de la ligne d'état passe à l'ambre et la fenêtre se ternit ; après 4 h, « rouvre le terminal DAI »"],
+      ["147-boussole", "Avec un Neuvopack pas plein dans ton inventaire : « ◆ Farin riche · N cases DIR » en haut à gauche de la carte ; la direction est juste"],
+      ["147-lieux", "Ouvre une carte du secteur (avec ses listes), puis Ctrl K et le nom d'un lieu : il s'affiche sur la fenêtre Carte avec sa distance"],
+      ["147-secteur", "Dans un autre secteur que le 1, ouvre le terminal DAI : le titre dit quel secteur la carte montre (question 6)"]]],
     ["0.146.1", "Souterrains : zones au bord de la carte", [
       ["1461-bord", "Souterrains : une zone (vue ou en souvenir) qui dépasse de la carte n'a plus de pointillé le long du cadre ; son contour ne court que côté carte, la zone continue au-delà"]]],
     ["0.146.0", "Fond animé sans script (lot P)", [
@@ -16395,7 +16578,7 @@
     if (reprise) {
       premieresNotifs = true;
       [["chat", traiterChat], ["carte", majPions], ["combat", majJournal], ["combat", majBilan], ["combat", majTour], ["munitions", majMunitions], ["messagerie", majMessagerie],
-        ["notifications", majNotifs], ["terminal", brancherTerminal], ["fouille", majFouille], ["neuvopack", majNeuvopacks]].forEach(function (x) { etape(x[0], x[1]); });
+        ["notifications", majNotifs], ["terminal", brancherTerminal], ["fouille", majFouille], ["neuvopack", majNeuvopacks], ["cartes", majCartes]].forEach(function (x) { etape(x[0], x[1]); });
     }
   }
   var observateur = new MutationObserver(function (mutations) {
@@ -16509,14 +16692,14 @@
     etape("sons", function () { sonnerChat(lot, paquet); });
     if (fichesAVoir) { fichesAVoir = false; etape("fiches", brancherFiches); }
     if (pionsAVoir) { pionsAVoir = false; etape("carte", majPions); etape("souterrains", majZonesST); }
-    if (combatAVoir) { combatAVoir = false; etape("combat", function () { majJournal(); majBilan(); majTour(); majCampsCarte(); majMenuCombat(); majZoneCombat(); var dbc = pupitre() && document.getElementById("db_combat"); if (dbc) rangerEquipes(dbc); }); }
+    if (combatAVoir) { combatAVoir = false; etape("combat", function () { majJournal(); majBilan(); majTour(); majCampsCarte(); majMenuCombat(); majZoneCombat(); var dbc = pupitre() && document.getElementById("db_combat"); if (dbc) rangerEquipes(dbc); }); etape("cartes", majBoussole); }
     if (munitionsAVoir) { munitionsAVoir = false; etape("munitions", majMunitions); }
     if (messagerieAVoir) { messagerieAVoir = false; etape("messagerie", majMessagerie); etape("reduites", majReduites); }
     if (notifsAVoir) { notifsAVoir = false; etape("notifications", majNotifs); }
-    if (terminalAVoir) { terminalAVoir = false; etape("terminal", brancherTerminal); etape("terminal portable", majTerminalPortable); }
+    if (terminalAVoir) { terminalAVoir = false; etape("terminal", brancherTerminal); etape("terminal portable", majTerminalPortable); etape("cartes", majCartes); }
     // (l'action en cours est aussi écrite dans le cadre du Focus)
-    if (fouilleAVoir) { fouilleAVoir = false; etape("fouille", majFouille); etape("focus", majMiniMoi); etape("état du personnage", verifierEtatPerso); }
-    if (neuvoAVoir) { neuvoAVoir = false; etape("neuvopack", majNeuvopacks); }
+    if (fouilleAVoir) { fouilleAVoir = false; etape("fouille", majFouille); etape("focus", majMiniMoi); etape("état du personnage", verifierEtatPerso); etape("cartes", majBoussole); }
+    if (neuvoAVoir) { neuvoAVoir = false; etape("neuvopack", majNeuvopacks); etape("cartes", majBoussole); }
     if (objetsAVoir) { objetsAVoir = false; etape("usure", majUsure); etape("aitl", majAitlJeu); etape("comparaison", majComparaisons); etape("sacs", majOutilsSacs); }
     // Une fenêtre arrivée du serveur (fiche d'un perso, sac) après le relâché de la souris : le rail et les puces qu'elle
     // recouvre s'effacent aussi (capture du 26/10/2026 : le rail des présents passait sur la fiche d'un personnage)
@@ -16905,6 +17088,345 @@
   // Raccourci de secours si le menu Paramètres change : Alt+Maj+C
   document.addEventListener("keydown", function (e) {
     if (e.altKey && e.shiftKey && (e.key === "C" || e.key === "c")) { e.preventDefault(); ouvrirPanneau(!ouvert); }
+  });
+
+  // ---------- Cartes du terminal DAI (lot 1 des propositions du 10/12/2026) ----------
+  // Le terminal DAI charge trois images du serveur (bâtiments, cristaux de Farin, qualité) quand tu l'ouvres. DC Confort les
+  // lit déjà chargées (un canevas, aucune requête), les garde datées, et les montre : la touche « Carte » de la ligne d'état
+  // et Alt+M ouvrent une fenêtre avec ta position (lue dans les réponses du jeu à tes pas), la boussole de glanage se pose
+  // sur la carte quand tu portes un Neuvopack, et Ctrl K › un lieu le montre sur la carte. Rien n'est demandé ni cliqué :
+  // pour un relevé neuf, c'est toi qui rouvres le terminal. Logique pure dans cartes.js (DCC_CARTES)
+  var CARTES = window.DCC_CARTES || null, magCartes = magasin("cartesDAI"), magLieux = magasin("lieuxDAI"), magFenCarte = magasin("fenetreCarte");
+  function releveLu(o) {
+    if (!CARTES || !o || !Number.isFinite(o.t)) return null;
+    var T = CARTES.deplier(o.T), L = CARTES.deplier(o.L), Q = o.Q ? CARTES.deplier(o.Q) : null;
+    if (!T || !L) return null;
+    return { t: o.t, secteur: [1, 2, 3, 4].indexOf(o.secteur) >= 0 ? o.secteur : 1, suppose: !!o.suppose, T: T, L: L, Q: Q, h: String(o.h || ""), bat: o.bat && typeof o.bat === "object" ? o.bat : {} };
+  }
+  function lieuxLus(o) {
+    var r = {};
+    if (o && typeof o === "object") [1, 2, 3, 4].forEach(function (s) {
+      var l = o[s];
+      if (!l || typeof l !== "object") return;
+      r[s] = {};
+      Object.keys(l).forEach(function (id) { var x = l[id]; if (x && typeof x.n === "string" && Number.isFinite(x.x) && Number.isFinite(x.y)) r[s][id] = { n: x.n.slice(0, 80), x: x.x, y: x.y, g: String(x.g || "").slice(0, 40) }; });
+    });
+    return r;
+  }
+  var releveCarte = releveLu(magCartes.lire()), lieuxCarte = lieuxLus(magLieux.lire()), posCarte = null, eclatCarte = null, lieuMontre = null, calqueCarte = "cristaux";
+  // Les couleurs de la fenêtre : la palette « lisible » des propositions (crans de Farin du jaune pâle au violet)
+  var FARIN = ["#efe7a6", "#f5c142", "#f08a4b", "#e2506a", "#c45bb0", "#9d7cf5"];
+  var FOND_CARTE = { hors: "#06091a", rue: "#34476a", bord: "#141e31", entree: "#c9a24a", bordRues: "#1f2c47" };
+  function rvb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+
+  // Les trois images, une fois chargées par le jeu : lues dans un canevas, rangées en grilles de 100 × 100 cases
+  var imagesCarteLues = new WeakSet(), imagesEnAttente = new WeakSet();
+  function imagesTerminal() {
+    var r = {};
+    Array.prototype.forEach.call(document.querySelectorAll("#db_imperial_data img[src*='/Admin/Map/'], #imperial_data img[src*='/Admin/Map/']"), function (img) {
+      var m = /\/Admin\/Map\/(Buildings|Crystals|Quality)/.exec(img.getAttribute("src") || "");
+      if (m && !r[m[1]]) r[m[1]] = img;
+    });
+    return r;
+  }
+  function pixelsImage(img) {
+    var c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    var x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(img, 0, 0);
+    return x.getImageData(0, 0, c.width, c.height);
+  }
+  function majCartesTerminal() {
+    if (!CARTES) return;
+    var im = imagesTerminal(), b = im.Buildings, c = im.Crystals;
+    if (!b || !c || (imagesCarteLues.has(b) && imagesCarteLues.has(c))) return;
+    var pretes = true;
+    [b, c, im.Quality].forEach(function (img) {
+      if (!img || (img.complete && img.naturalWidth)) return;
+      pretes = false;
+      if (!imagesEnAttente.has(img)) { imagesEnAttente.add(img); img.addEventListener("load", function () { bientot(function () { etape("cartes", majCartesTerminal); }); }, { once: true }); }
+    });
+    if (!pretes) return;
+    imagesCarteLues.add(b); imagesCarteLues.add(c);
+    var pb = pixelsImage(b), pc = pixelsImage(c), pq = im.Quality && im.Quality.naturalWidth ? pixelsImage(im.Quality) : null;
+    var T = CARTES.grille("batiments", pb.data, pb.width, pb.height), L = CARTES.grille("cristaux", pc.data, pc.width, pc.height), Q = pq ? CARTES.grille("qualite", pq.data, pq.width, pq.height) : null;
+    if (!T || !L) return;
+    noterReleve(T.g, L.g, Q ? Q.g : null, Date.now());
+  }
+  // Le secteur de l'image : le terminal montre le secteur 1 (relevé du 10/12) ; si une image lue dans un autre secteur ne
+  // ressemble pas à celle du secteur 1, c'est que le terminal suit le tien (question 6 des propositions)
+  function noterReleve(T, L, Q, maint) {
+    var avant = releveCarte, bat = avant ? Object.assign({}, avant.bat) : {}, h = CARTES.empreinte(T), s = posCarte ? posCarte.secteur : null, secteur = 0, suppose = false;
+    Object.keys(bat).forEach(function (k) { if (bat[k] === h) secteur = +k; });
+    if (!secteur) {
+      if (s === 1) secteur = 1;
+      else if (s && bat[1] && bat[1] !== h) secteur = s;
+      else { secteur = 1; suppose = true; }
+      if (!suppose) bat[secteur] = h;
+    }
+    var hl = CARTES.empreinte(L);
+    eclatCarte = avant && avant.secteur === secteur && avant.h !== hl ? { cases: CARTES.ecart(avant.L, L), t: maint } : eclatCarte;
+    releveCarte = { t: maint, secteur: secteur, suppose: suppose, T: T, L: L, Q: Q, h: hl, bat: bat };
+    magCartes.ecrire({ t: maint, secteur: secteur, suppose: suppose, T: CARTES.compacter(T), L: CARTES.compacter(L), Q: Q ? CARTES.compacter(Q) : "", h: hl, bat: bat });
+    majVuesCarte(true);
+  }
+
+  // Ta position : chaque pas, le jeu reçoit <coordonnees x y> et le secteur du lieu (lu au passage, comme la fouille) ;
+  // avant ton premier pas, une carte du secteur ouverte la donne aussi (.carte_me, 4 px par case)
+  function surReponseCarte(txt) { var p = CARTES && CARTES.positionDeReponse(txt); if (p) majPositionCarte(p); }
+  function majPositionCarte(p) {
+    if (posCarte && posCarte.x === p.x && posCarte.y === p.y && posCarte.secteur === p.secteur) return;
+    posCarte = p;
+    majVuesCarte(false);
+  }
+  // Les lieux des listes d'une carte du secteur ouverte : le numéro et la case du bouton « Afficher la direction »
+  function nomLieuCarte(li, bouton) {
+    var t = li.querySelector(".titre1, .titre2, .nom");
+    var s = t ? t.textContent : Array.prototype.filter.call(li.childNodes, function (n) { return n !== bouton && !(n.nodeType === 1 && n.matches("button, .btn, .btnTxt, img")); }).map(function (n) { return n.textContent; }).join(" ");
+    return s.replace(/\s+/g, " ").trim().slice(0, 80);
+  }
+  function majLieuxCarte() {
+    if (!CARTES) return;
+    Object.keys(CARTES.SECTEURS_FENETRES).forEach(function (id) {
+      var f = document.getElementById(id);
+      if (!f) return;
+      var s = CARTES.SECTEURS_FENETRES[id], me = f.querySelector(".carte_me");
+      // Seulement tant qu'aucun pas n'a donné ta position : le jeu ne déplace que le curseur de ton secteur, celui d'une
+      // autre carte ouverte reste où tu l'as laissé
+      if (!posCarte && me && me.style.display !== "none" && me.style.left) {
+        var x = Math.round(parseFloat(me.style.left) / CARTES.PAS), y = Math.round(parseFloat(me.style.top) / CARTES.PAS);
+        if (x >= 0 && y >= 0 && x < CARTES.N && y < CARTES.N) majPositionCarte({ x: x, y: y, secteur: s });
+      }
+      var liste = {}, n = 0;
+      Array.prototype.forEach.call(f.querySelectorAll("[onclick*='Follow']"), function (b) {
+        var l = CARTES.lieuDeOnclick(b.getAttribute("onclick")), li = b.closest("li") || b.parentNode;
+        if (!l || !li) return;
+        var nom = nomLieuCarte(li, b), ct = li.closest(".contenu"), titre = ct && ct.previousElementSibling && ct.previousElementSibling.matches(".title, h3") ? ct.previousElementSibling : null;
+        if (nom && !liste[l.id]) { liste[l.id] = { n: nom, x: l.x, y: l.y, g: titre ? titre.textContent.replace(/\s+/g, " ").trim().slice(0, 40) : "" }; n++; }
+      });
+      if (n && JSON.stringify(liste) !== JSON.stringify(lieuxCarte[s] || {})) { lieuxCarte[s] = liste; magLieux.ecrire(lieuxCarte); }
+    });
+  }
+  function majCartes() { ecouterReponsesFouille(); majCartesTerminal(); majLieuxCarte(); }
+
+  // L'âge du relevé, en mots et en état (frais < 1 h, vieillissant < 4 h, périmé)
+  function ageCarte() { return releveCarte ? Date.now() - releveCarte.t : NaN; }
+  function etatCarte() { return CARTES ? CARTES.etatAge(ageCarte()) : "aucun"; }
+  function texteAgeCarte() { return releveCarte ? "relevé " + (ageCarte() < 60000 ? "à l'instant" : "il y a " + CARTES.texteAge(ageCarte())) : "aucun relevé"; }
+
+  // ---- La fenêtre Carte ----
+  var STYLE_FEN_CARTE = [
+    ":host { all: initial; }",
+    ".f { position: fixed; z-index: calc(var(--dcc-z-palette, 9000) + 300); width: 332px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 0 0 10px;",
+    "  background: var(--dcc-menu, #0a0f1a); color: var(--dcc-ardoise-12, #c9d4e3); border: 1px solid var(--dcc-ardoise-6, #263550); border-radius: 10px; box-shadow: 0 16px 40px #000b;",
+    "  font: 12.5px/1.45 'Segoe UI', system-ui, sans-serif; }",
+    ".f[hidden] { display: none !important; }",
+    ".f:focus { outline: none; }",
+    ".tete { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 6px 3px 12px; border-bottom: 1px solid var(--dcc-ardoise-6, #263550); cursor: move; user-select: none; touch-action: none; }",
+    "h2 { flex: 1; margin: 0; font: 600 13px 'Bahnschrift SemiCondensed', Bahnschrift, 'Arial Narrow', sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--dcc-ardoise-12, #e6ecf5); }",
+    ".age { font: 600 11.5px 'Bahnschrift SemiCondensed', Bahnschrift, sans-serif; letter-spacing: .03em; color: var(--dcc-ardoise-10, #a9b6c9); white-space: nowrap; }",
+    ".age::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; background: currentColor; }",
+    ".f[data-age='frais'] .age { color: rgb(var(--dcc-acc-rvb, 92 194 255)); }",
+    ".f[data-age='vieillissant'] .age { color: #f0a83a; }",
+    ".f[data-age='perime'] .age, .f[data-age='aucun'] .age { color: #7d8ca3; }",
+    ".calques { display: flex; gap: 4px; padding: 0 12px; }",
+    ".calques button { flex: 1; }",
+    ".plan { position: relative; width: 300px; height: 300px; margin: 0 auto; border-radius: 4px; overflow: hidden; background: #06091a; }",
+    ".plan canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }",
+    ".plan .eclat { pointer-events: none; opacity: 0; }",
+    ".f[data-age='vieillissant'] .fond { filter: saturate(.7); opacity: .88; }",
+    ".f[data-age='perime'] .fond { filter: grayscale(.85); opacity: .5; }",
+    ".moi, .lieu { position: absolute; width: 0; height: 0; pointer-events: none; }",
+    ".moi::before { content: ''; position: absolute; left: -6px; top: -6px; width: 9px; height: 9px; border: 2px solid #fff; border-radius: 50%; background: rgb(var(--dcc-acc-rvb, 92 194 255)); box-shadow: 0 0 0 2px #06091acc; }",
+    ".lieu::before { content: ''; position: absolute; left: -6px; top: -6px; width: 10px; height: 10px; border: 2px solid #e6c98a; transform: rotate(45deg); box-shadow: 0 0 0 2px #06091acc; }",
+    ".lieu span { position: absolute; left: 10px; top: -9px; padding: 0 5px; border-radius: 3px; background: #06091ae6; color: #e6c98a; font: 600 11px 'Bahnschrift SemiCondensed', Bahnschrift, sans-serif; white-space: nowrap; }",
+    ".lieu.gauche span { left: auto; right: 10px; }",
+    ".moi[hidden], .lieu[hidden] { display: none; }",
+    ".legende { display: flex; align-items: center; gap: 3px; padding: 0 16px; color: var(--dcc-ardoise-10, #a9b6c9); font-size: 11px; }",
+    ".legende i { width: 22px; height: 8px; border-radius: 1px; }",
+    ".legende b { font-weight: 400; margin: 0 4px; }",
+    ".ligne { margin: 0 16px; color: #e6c98a; font: 600 12.5px 'Bahnschrift SemiCondensed', Bahnschrift, sans-serif; letter-spacing: .02em; }",
+    ".ligne:empty, .note:empty { display: none; }",
+    ".note { margin: 0 16px; color: var(--dcc-ardoise-10, #a9b6c9); font-size: 11.5px; }"
+  ].join("\n");
+  var hoteCarte = null, fenCarte = null, carteOuverte = false, retourCarte = null;
+  function ouvrirCarte(oui) {
+    if (!CARTES) return;
+    if (oui && !hoteCarte) {
+      hoteCarte = marquerMouvement(el("div", "dcc-hote-carte"));
+      var om = hoteCarte.attachShadow({ mode: "open" }), st = el("style");
+      st.textContent = kitCss("ombre") + "\n" + STYLE_FEN_CARTE; om.appendChild(st);
+      fenCarte = el("section", "f");
+      fenCarte.setAttribute("role", "dialog");
+      fenCarte.setAttribute("aria-label", "Carte du terminal DAI");
+      var tete = el("div", "tete"), fermer = k(el("button", null, "×"), "fantome s icone");
+      fermer.title = "Fermer (Échap, Alt+M)"; fermer.setAttribute("aria-label", "Fermer la carte");
+      fermer.addEventListener("click", function () { ouvrirCarte(false); });
+      tete.append(el("h2"), el("span", "age"), fermer);
+      var calques = el("div", "calques");
+      [["cristaux", "Farin"], ["qualite", "Qualité"], ["batiments", "Rues"]].forEach(function (c) {
+        var b = k(el("button", null, c[1]), "puce s");
+        b.setAttribute("data-calque", c[0]);
+        b.addEventListener("click", function () { calqueCarte = c[0]; majFenCarte(true); });
+        calques.appendChild(b);
+      });
+      var plan = el("div", "plan"), fond = el("canvas", "fond"), eclat = el("canvas", "eclat"), moiC = el("div", "moi"), lieuC = el("div", "lieu");
+      fond.width = eclat.width = CARTES.N; fond.height = eclat.height = CARTES.N;
+      lieuC.appendChild(el("span"));
+      plan.append(fond, eclat, lieuC, moiC);
+      plan.setAttribute("role", "img");
+      fenCarte.append(tete, calques, plan, el("div", "legende"), el("p", "ligne"), el("p", "note"));
+      fenCarte.tabIndex = -1;
+      // Échap ou Alt+M la referment ; les autres touches restent dans la fenêtre (le jeu ne les voit pas)
+      fenCarte.addEventListener("keydown", function (e) { if (e.key === "Escape" || (e.altKey && !e.shiftKey && !e.ctrlKey && e.code === "KeyM")) { e.preventDefault(); ouvrirCarte(false); } e.stopPropagation(); });
+      ["keyup", "keypress"].forEach(function (t) { fenCarte.addEventListener(t, function (e) { e.stopPropagation(); }); });
+      // Déplacée par sa barre de titre ; sa place est retenue
+      var prise = null;
+      tete.addEventListener("pointerdown", function (e) {
+        if (e.button !== 0 || e.target.closest("button")) return;
+        var r = fenCarte.getBoundingClientRect();
+        prise = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+        tete.setPointerCapture(e.pointerId);
+      });
+      tete.addEventListener("pointermove", function (e) { if (prise) placerFenCarte(e.clientX - prise.dx, e.clientY - prise.dy); });
+      tete.addEventListener("pointerup", function () { if (!prise) return; prise = null; var r = fenCarte.getBoundingClientRect(); magFenCarte.ecrire({ x: Math.round(r.left), y: Math.round(r.top) }); });
+      om.appendChild(fenCarte);
+      document.body.appendChild(hoteCarte);
+      var p = magFenCarte.lire();
+      placerFenCarte(p && Number.isFinite(p.x) ? p.x : 24, p && Number.isFinite(p.y) ? p.y : 120);
+    }
+    if (!hoteCarte) return;
+    carteOuverte = !!oui;
+    fenCarte.hidden = !oui;
+    hoteCarte.style.setProperty("display", oui ? "block" : "none", "important");
+    if (oui) {
+      retourCarte = document.activeElement;
+      majFenCarte(true);
+      var p2 = fenCarte.getBoundingClientRect();
+      placerFenCarte(p2.left, p2.top);
+      ouvrirDepuis(fenCarte);
+      fenCarte.focus();
+    } else {
+      lieuMontre = null;
+      if (retourCarte && retourCarte.focus && retourCarte.isConnected) retourCarte.focus();
+    }
+    majBoussole();
+    majToucheCarte();
+  }
+  function placerFenCarte(x, y) {
+    var w = fenCarte.offsetWidth || 332, h = fenCarte.offsetHeight || 460;
+    fenCarte.style.left = Math.round(Math.max(4, Math.min(window.innerWidth - w - 4, x))) + "px";
+    fenCarte.style.top = Math.round(Math.max(4, Math.min(window.innerHeight - Math.min(h, 120), y))) + "px";
+  }
+  // Le fond n'est redessiné que si le relevé ou le calque change ; un pas ne déplace que ton repère
+  var dessinCarte = "";
+  function majFenCarte(redessiner) {
+    if (!fenCarte || !carteOuverte) return;
+    var r = releveCarte, etat = etatCarte();
+    if (fenCarte.getAttribute("data-age") !== etat) fenCarte.setAttribute("data-age", etat);
+    ecrireSiChange(fenCarte.querySelector("h2"), "Carte DAI" + (r ? " · secteur " + r.secteur + (r.suppose ? " ?" : "") : ""));
+    ecrireSiChange(fenCarte.querySelector(".age"), texteAgeCarte());
+    Array.prototype.forEach.call(fenCarte.querySelectorAll(".calques button"), function (b) { var on = String(b.getAttribute("data-calque") === calqueCarte); if (b.getAttribute("aria-pressed") !== on) b.setAttribute("aria-pressed", on); b.disabled = !r || (b.getAttribute("data-calque") === "qualite" && !r.Q); });
+    var cle = r ? r.t + "|" + r.h + "|" + calqueCarte : "";
+    if (redessiner || cle !== dessinCarte) { dessinCarte = cle; dessinerFondCarte(); }
+    var moiC = fenCarte.querySelector(".moi"), dans = !!(r && posCarte && posCarte.secteur === r.secteur);
+    moiC.hidden = !dans;
+    if (dans) { moiC.style.left = (posCarte.x + .5) + "%"; moiC.style.top = (posCarte.y + .5) + "%"; }
+    var lieuC = fenCarte.querySelector(".lieu"), lm = lieuMontre && r && lieuMontre.secteur === r.secteur ? lieuMontre : null;
+    lieuC.hidden = !lm;
+    if (lm) { lieuC.style.left = (lm.x + .5) + "%"; lieuC.style.top = (lm.y + .5) + "%"; lieuC.classList.toggle("gauche", lm.x > 60); ecrireSiChange(lieuC.firstChild, lm.n); }
+    var legende = fenCarte.querySelector(".legende");
+    if (legende.getAttribute("data-calque") !== calqueCarte) {
+      legende.setAttribute("data-calque", calqueCarte);
+      legende.textContent = "";
+      var crans = calqueCarte === "cristaux" ? FARIN : calqueCarte === "qualite" ? [FARIN[1], FARIN[3], FARIN[5]] : [FOND_CARTE.rue, FOND_CARTE.bordRues, FOND_CARTE.entree];
+      legende.appendChild(el("b", null, calqueCarte === "batiments" ? "rue" : calqueCarte === "qualite" ? "qualité 1" : "Farin faible"));
+      crans.forEach(function (c) { var i = el("i"); i.style.background = c; legende.appendChild(i); });
+      legende.appendChild(el("b", null, calqueCarte === "batiments" ? "bord · entrée" : calqueCarte === "qualite" ? "3" : "riche"));
+    }
+    var bo = r && CARTES.boussole(r, posCarte, Date.now());
+    ecrireSiChange(fenCarte.querySelector(".ligne"), lm && dans ? lm.n + " · " + distanceLieu(lm) : bo ? bo.texte : "");
+    ecrireSiChange(fenCarte.querySelector(".note"), !r ? "Ouvre le terminal DAI (terminal portable › Terminal de la DAI) : DC Confort lira sa carte, sans rien demander de plus."
+      : etat === "perime" ? "Ce relevé a plus de 4 h : rouvre le terminal DAI pour une carte à jour."
+      : etat === "vieillissant" ? "Les cristaux bougent : rouvre le terminal DAI pour un relevé neuf."
+      : !posCarte ? "Ta position s'affiche à ton prochain pas." : r.secteur !== posCarte.secteur ? "Tu es dans le secteur " + posCarte.secteur + " : ce relevé montre le secteur " + r.secteur + "." : "");
+    fenCarte.querySelector(".plan").setAttribute("aria-label", "Carte du secteur " + (r ? r.secteur : "") + (bo ? ". " + bo.texte : ""));
+  }
+  function distanceLieu(l) {
+    var dx = l.x - posCarte.x, dy = l.y - posCarte.y, d = Math.abs(dx) + Math.abs(dy);
+    return d <= 1 ? "tu y es" : d + " cases " + CARTES.direction(dx, dy);
+  }
+  function dessinerFondCarte() {
+    var r = releveCarte, cv = fenCarte.querySelector(".fond"), x = cv.getContext("2d"), N = CARTES.N, img = x.createImageData(N, N), d = img.data;
+    var hors = rvb(FOND_CARTE.hors), rue = rvb(FOND_CARTE.rue), bord = rvb(calqueCarte === "batiments" ? FOND_CARTE.bordRues : FOND_CARTE.bord), entree = rvb(FOND_CARTE.entree), crans = FARIN.map(rvb), q = [crans[1], crans[3], crans[5]];
+    for (var i = 0; i < N * N; i++) {
+      var t = r ? r.T[i] : 0, c = t === 1 ? rue : t === 0 ? hors : calqueCarte === "batiments" ? (t === 3 ? entree : bord) : bord;
+      if (r && t >= 2 && calqueCarte === "cristaux" && r.L[i]) c = crans[r.L[i] - 1];
+      if (r && t >= 2 && calqueCarte === "qualite" && r.Q && r.Q[i]) c = q[r.Q[i] - 1];
+      d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
+    }
+    x.putImageData(img, 0, 0);
+    // Les cases de Farin qui ont changé depuis le relevé d'avant brillent une fois, à l'ouverture qui suit (pas sous
+    // « Réduire les animations »)
+    var e = eclatCarte;
+    if (e && e.cases.length && calqueCarte === "cristaux" && Date.now() - e.t < 600000 && mouvementPermis()) {
+      eclatCarte = null;
+      var ce = fenCarte.querySelector(".eclat"), xe = ce.getContext("2d");
+      xe.clearRect(0, 0, N, N); xe.fillStyle = "#fff";
+      e.cases.forEach(function (j) { xe.fillRect(j % N, (j / N) | 0, 1, 1); });
+      ce.animate([{ opacity: 0 }, { opacity: .9, offset: .3 }, { opacity: 0 }], { duration: 700, delay: 300, easing: "ease-out" });
+    }
+  }
+
+  // ---- La boussole de glanage, en haut au milieu de la carte du jeu, quand tu portes un Neuvopack qui n'est pas plein ----
+  function enGlanage() {
+    if (appareils && appareils.some(function (a) { return !a.plein; })) return true;
+    var a = document.querySelector("#action_actuelle .action");
+    return !!(a && /glan/i.test(a.textContent));
+  }
+  var boussoleCarte = null;
+  function majBoussole() {
+    var zone = document.getElementById("zone_carte"), r = releveCarte, bo = CARTES && r && reglages.actif && pupitre() && !enCombat && enGlanage() ? CARTES.boussole(r, posCarte, Date.now()) : null;
+    if (!bo || !zone) { if (boussoleCarte) { boussoleCarte.remove(); boussoleCarte = null; } return; }
+    if (!boussoleCarte || boussoleCarte.parentNode !== zone) {
+      if (boussoleCarte) boussoleCarte.remove();
+      boussoleCarte = k(el("button", "dcc-boussole"), "s");
+      boussoleCarte.title = "Carte du terminal DAI (Alt+M)";
+      boussoleCarte.addEventListener("click", function () { ouvrirCarte(!carteOuverte); });
+      zone.appendChild(boussoleCarte);
+    }
+    ecrireSiChange(boussoleCarte, bo.texte);
+    var etat = bo.perime ? "perime" : bo.ici ? "ici" : bo.vide ? "vide" : etatCarte();
+    if (boussoleCarte.getAttribute("data-etat") !== etat) boussoleCarte.setAttribute("data-etat", etat);
+  }
+  // La touche « Carte » de la ligne d'état : son point dit l'âge du relevé
+  function majToucheCarte() {
+    var b = outilsBarre && outilsBarre.querySelector(".dcc-barre-plan");
+    if (!b) return;
+    var e = etatCarte(), t = "Carte DAI · " + texteAgeCarte() + " (Alt+M)", o = String(carteOuverte);
+    if (b.getAttribute("data-age") !== e) b.setAttribute("data-age", e);
+    if (b.title !== t) { b.title = t; b.setAttribute("aria-label", t); }
+    if (b.getAttribute("aria-pressed") !== o) b.setAttribute("aria-pressed", o);
+  }
+  Object.assign(ICONES, { plan: [["path", { d: "M14.1 5.55a2 2 0 0 0 1.8 0l3.65-1.83A1 1 0 0 1 21 4.62v12.76a1 1 0 0 1-.55.9l-4.55 2.27a2 2 0 0 1-1.8 0l-4.2-2.1a2 2 0 0 0-1.8 0l-3.65 1.83A1 1 0 0 1 3 19.38V6.62a1 1 0 0 1 .55-.9l4.55-2.27a2 2 0 0 1 1.8 0z" }], ["path", { d: "M15 5.76v15" }], ["path", { d: "M9 3.24v15" }]] });
+  function majVuesCarte(redessiner) { majFenCarte(redessiner); majBoussole(); majToucheCarte(); }
+  // L'âge avance sans que rien ne bouge : une relecture par minute, du texte seulement
+  setInterval(function () { if (releveCarte && (carteOuverte || boussoleCarte || outilsBarre)) etape("cartes", function () { majVuesCarte(false); }); }, 60000);
+
+  // Ctrl K : « Carte DAI », et les lieux du secteur où tu es (relevés dans les listes de la carte du secteur, quand tu l'as
+  // ouverte) : choisir un lieu le montre sur la carte DAI, avec sa distance. Le jeu n'est pas touché
+  function entreesCarte(f, lieux) {
+    if (!CARTES || !pupitre()) return;
+    if (!lieux) { f("Carte", carteOuverte ? "Fermer la carte DAI" : "Carte DAI", texteAgeCarte() + " · Alt+M", function () { ouvrirCarte(!carteOuverte); }); return; }
+    var s = posCarte ? posCarte.secteur : releveCarte ? releveCarte.secteur : null, l = s && lieuxCarte[s];
+    if (!l) return;
+    Object.keys(l).forEach(function (id) {
+      var x = l[id], loin = posCarte && posCarte.secteur === s ? distanceLieu(x) : "secteur " + s;
+      f("Lieu", x.n, loin + (x.g ? " · " + x.g : ""), function () { lieuMontre = { n: x.n, x: x.x, y: x.y, secteur: s }; if (carteOuverte) { majFenCarte(false); fenCarte.focus(); } else ouvrirCarte(true); });
+    });
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyM" || e.key === "m" || e.key === "M") && CARTES && reglages.actif && pupitre()) { e.preventDefault(); ouvrirCarte(!carteOuverte); }
   });
 
   // ---------- Passerelle avec le pont DECK (données d'affichage seulement) ----------
