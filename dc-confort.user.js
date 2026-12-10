@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.145.0
+// @version      0.146.0
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Rend l'écran de Dreadcast et son forum plus lisibles. Le Courrier, façon DDM V2, lit les messages auprès du jeu et envoie tes réponses, à ta demande seulement.
@@ -48,7 +48,7 @@
    Repères du jeu : DOM-JEU.md (relevés du 23 et du 24/10/2026). */
 (function () {
   "use strict";
-  var VERSION = "0.145.0";
+  var VERSION = "0.146.0";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -968,6 +968,35 @@
     if (i > 0) { gardiens.splice(i, 1); gardiens.unshift(moi); } else if (i < 0) gardiens.unshift(moi);
     while (totalMemo + octets > BUDGET_TOTAL && gardiens.length > 1) gardiens[gardiens.length - 1].oublier();
   }
+  // L'écriture d'un PNG (v0.146.0) : des morceaux « longueur, type, données, CRC-32 », les nombres en gros-boutiste
+  var TABLE_CRC = null;
+  function crc32(o) {
+    if (!TABLE_CRC) { TABLE_CRC = new Int32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; TABLE_CRC[n] = c; } }
+    var r = -1; for (var i = 0; i < o.length; i++) r = TABLE_CRC[(r ^ o[i]) & 255] ^ (r >>> 8);
+    return (r ^ -1) >>> 0;
+  }
+  // Des entiers sur 4 octets, puis 1 octet, puis 2 octets, puis 1 octet (l'ordre des champs d'IHDR et de fcTL)
+  function entiers(q, u, d, v) {
+    q = q || []; u = u || []; d = d || []; v = v || [];
+    var o = new Uint8Array(q.length * 4 + u.length + d.length * 2 + v.length), j = 0;
+    q.forEach(function (x) { o[j++] = x >>> 24 & 255; o[j++] = x >>> 16 & 255; o[j++] = x >>> 8 & 255; o[j++] = x & 255; });
+    u.forEach(function (x) { o[j++] = x & 255; });
+    d.forEach(function (x) { o[j++] = x >> 8 & 255; o[j++] = x & 255; });
+    v.forEach(function (x) { o[j++] = x & 255; });
+    return o;
+  }
+  function morceau(type, donnees) {
+    var o = new Uint8Array(12 + donnees.length);
+    o.set(entiers([donnees.length]), 0);
+    for (var i = 0; i < 4; i++) o[4 + i] = type.charCodeAt(i);
+    o.set(donnees, 8);
+    o.set(entiers([crc32(o.subarray(4, 8 + donnees.length))]), 8 + donnees.length);
+    return o;
+  }
+  function comprimer(octets) {
+    return new Response(new Blob([octets]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  }
+
   function creer(canvas, cfg) {
     var W = canvas.width, H = canvas.height, ctx = canvas.getContext("2d"), L = cfg.boucle || 96, ips = cfg.ips || 12;
     var pal = Palette(cfg.palette), hasard = alea(cfg.graine || 1), e = cfg.effets || {};
@@ -1142,8 +1171,9 @@
       octetsMemo += octets;
       totalMemo += octets;
     }
-    function dessiner(f) {
-      var n = ((f % L) + L) % L, m = memo[n];
+    // L'image n dans « sortie », sans la poser sur la toile (v0.146.0 : la construction du PNG animé la lit aussi)
+    function remplir(n) {
+      var m = memo[n];
       if (m) {
         sortie.set(base);
         for (var j = 0, b = 0, u = pal.u32, ix = m.ix, ks = m.ks, br = m.br; j < ix.length; j++) sortie[ix[j]] = ks[j] === 255 ? br[b++] : u[ks[j]];
@@ -1151,10 +1181,60 @@
         calculer(n);
         retenir(n);
       }
+    }
+    function dessiner(f) {
+      remplir(((f % L) + L) % L);
       ctx.putImageData(image, 0, 0);
     }
 
-    var f = 0, minuterie = null, pret = false, rappel = cfg.pret;
+    // (v0.146.0, lot P1) La boucle en PNG animé : les L images, une fois, en APNG à palette (une couleur de plus,
+    // transparente). L'image 0 est entière ; chacune des suivantes ne garde que le rectangle des pixels qui changent depuis la
+    // précédente, le reste transparent, posé par-dessus (W3C, PNG 3e édition, fcTL : dispose_op NONE, blend_op OVER). Le
+    // navigateur la joue ensuite seul, sans script ni toile à repeindre. Une image par tâche, au repos du navigateur ; la
+    // compression (CompressionStream, format zlib, celui des données PNG) se fait hors du fil de la page. Le site refuse les
+    // adresses blob: (Content-Security-Policy, img-src 'self' data: https:) : le résultat est une adresse data:.
+    // Rend null si le navigateur ne sait pas compresser, ou si la palette est pleine
+    var animationFaite = null, animationAttente = null;
+    function construireAnimation() {
+      var T = pal.n, N = W * H, prec = new Uint8Array(N), cour = new Uint8Array(N), parts = [], seq = 0, n = 0, autres = new Map();
+      function fin(url) { animationFaite = { url: url }; var a = animationAttente; animationAttente = null; a.forEach(function (r) { r(url); }); }
+      if (T >= 256 || typeof CompressionStream !== "function" || typeof FileReader !== "function" || typeof Blob !== "function") return fin(null);
+      function indice(v) {
+        var k = pal.index.get(v); if (k !== undefined) return k;
+        k = autres.get(v); if (k === undefined) { k = pal.proche(v & 255, v >> 8 & 255, v >> 16 & 255, -1); autres.set(v, k); }
+        return k;
+      }
+      var plte = new Uint8Array(3 * T + 3), trns = new Uint8Array(T + 1);
+      for (var i = 0; i < T; i++) { plte[3 * i] = pal.cs[i][0]; plte[3 * i + 1] = pal.cs[i][1]; plte[3 * i + 2] = pal.cs[i][2]; trns[i] = 255; }
+      parts.push(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+        morceau("IHDR", entiers([W, H], [8, 3, 0, 0, 0])), morceau("acTL", entiers([L, 0])), morceau("PLTE", plte), morceau("tRNS", trns));
+      var plusTard = typeof requestIdleCallback === "function" ? function (fn) { requestIdleCallback(fn, { timeout: 400 }); } : function (fn) { setTimeout(fn, 16); };
+      function etape() {
+        remplir(n);
+        var x0 = W, y0 = H, x1 = -1, y1 = -1, x, y, p, v = -1, k = 0;
+        for (p = 0; p < N; p++) { if (sortie[p] !== v) { v = sortie[p]; k = indice(v); } cour[p] = k; }
+        if (n === 0) { x0 = 0; y0 = 0; x1 = W - 1; y1 = H - 1; }
+        else for (y = 0, p = 0; y < H; y++) for (x = 0; x < W; x++, p++) if (cour[p] !== prec[p]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+        if (x1 < 0) { x0 = 0; y0 = 0; x1 = 0; y1 = 0; } // rien ne change : un pixel transparent
+        var w = x1 - x0 + 1, h = y1 - y0 + 1, brut = new Uint8Array((w + 1) * h), o = 0;
+        for (y = y0; y < y0 + h; y++) { brut[o++] = 0; for (x = x0, p = y * W + x0; x < x0 + w; x++, p++) brut[o++] = n === 0 || cour[p] !== prec[p] ? cour[p] : T; }
+        parts.push(morceau("fcTL", entiers([seq++, w, h, x0, y0], [], [1, ips], [0, n === 0 ? 0 : 1])));
+        var t = prec; prec = cour; cour = t;
+        comprimer(brut).then(function (z) {
+          if (n === 0) parts.push(morceau("IDAT", z));
+          else { var d = new Uint8Array(4 + z.length); d.set(entiers([seq++]), 0); d.set(z, 4); parts.push(morceau("fdAT", d)); }
+          if (++n < L) return plusTard(etape);
+          parts.push(morceau("IEND", new Uint8Array(0)));
+          var lecteur = new FileReader();
+          lecteur.onload = function () { fin(String(lecteur.result)); };
+          lecteur.onerror = function () { fin(null); };
+          lecteur.readAsDataURL(new Blob(parts, { type: "image/png" }));
+        }).catch(function () { fin(null); });
+      }
+      plusTard(etape);
+    }
+
+    var f = 0, minuterie = null, pret = false, rappel = cfg.pret, guet = null;
     var img = new Image();
     img.onload = function () {
       var tmp = document.createElement("canvas"); tmp.width = W; tmp.height = H;
@@ -1180,7 +1260,10 @@
           if (minuterie !== moi) return;
           if (debut === null) debut = t;
           var n = (depart + Math.floor((t - debut) * ips / 1000)) % L;
-          if (n !== f && canvas.isConnected !== false) { f = n; dessiner(f); }
+          if (n !== f && canvas.isConnected !== false) {
+            f = n; dessiner(f);
+            if (guet && guet.n === f) { var g = guet; guet = null; g.fn(); if (minuterie !== moi) return; }
+          }
           moi.id = requestAnimationFrame(tic);
         };
         moi.id = requestAnimationFrame(tic);
@@ -1190,7 +1273,16 @@
       lumieres: function () { return lumieres; },
       // Rend la mémoire des images calculées (un autre lieu prend la place, ou la page de test le demande)
       oublier: function () { totalMemo -= octetsMemo; memo = []; octetsMemo = 0; var i = gardiens.indexOf(objet); if (i >= 0) gardiens.splice(i, 1); },
-      memoire: function () { return { images: memo.filter(Boolean).length, octets: octetsMemo }; }
+      memoire: function () { return { images: memo.filter(Boolean).length, octets: octetsMemo }; },
+      // (v0.146.0) Le PNG animé de la boucle, construit une fois ; rappel(adresse data:, ou null s'il ne peut pas l'être)
+      animation: function (r) {
+        if (animationFaite) return r(animationFaite.url);
+        if (animationAttente) return animationAttente.push(r);
+        animationAttente = [r];
+        if (pret) construireAnimation(); else { var avant = rappel; rappel = function (o) { if (avant) avant(o); construireAnimation(); }; }
+      },
+      // Appelle fn quand la boucle, en train de jouer, dessine l'image n (pour passer au PNG animé sans saut : il part de 0)
+      quand: function (n, fn) { guet = { n: ((n % L) + L) % L, fn: fn }; }
     };
     return objet;
   }
@@ -1554,7 +1646,10 @@
   var APPROCHE_MARGE = 2, APPROCHE_MS = 30000, OUBLI_MS = 120000;
   function suiviNeuf(lieu) { return { lieu: lieu || "", vus: Object.create(null), c: Object.create(null) }; }
   function cleSuivi(c) { return c.cle + "|" + simple(c.nom); }
-  function suivre(suivi, creatures, moi, lieu, t) {
+  // (dec : le décalage de la fenêtre de la carte, en cases ; les cases suivies sont celles du lieu : quand la carte se recentre
+  // sur toi, une créature immobile ne « bouge » pas)
+  function suivre(suivi, creatures, moi, lieu, t, dec) {
+    var dx = dec && Number.isFinite(dec.x) ? dec.x : 0, dy = dec && Number.isFinite(dec.y) ? dec.y : 0;
     if (!suivi || suivi.lieu !== (lieu || "")) suivi = suiviNeuf(lieu);
     var ev = [], compte = Object.create(null);
     (creatures || []).forEach(function (c) { var k = cleSuivi(c); compte[k] = (compte[k] || 0) + 1; });
@@ -1563,8 +1658,8 @@
       if (c.cle !== "inconnue" && CREATURES[c.cle] && !(k in suivi.vus)) { suivi.vus[k] = t; ev.push({ type: "vue", c: c, d: d }); }
       if (compte[k] > 1) { delete suivi.c[k]; return; }
       var p = suivi.c[k], etat = c.etat || "";
-      if (!p) { suivi.c[k] = { x: c.x, y: c.y, d: d, etat: etat, depuis: t, sur: false, approche: 0, alerte: false, t: t }; return; }
-      var bouge = p.x !== c.x || p.y !== c.y, lim = limite(c), reste = d === null ? null : d - lim;
+      if (!p) { suivi.c[k] = { x: c.x + dx, y: c.y + dy, d: d, etat: etat, depuis: t, sur: false, approche: 0, alerte: false, t: t }; return; }
+      var bouge = p.x !== c.x + dx || p.y !== c.y + dy, lim = limite(c), reste = d === null ? null : d - lim;
       if (bouge && d !== null && p.d !== null) {
         if (d < p.d) p.approche = t;
         else if (d > p.d) { p.approche = 0; p.alerte = false; }
@@ -1576,7 +1671,7 @@
         if (p.etat === "repos" && etat === "deplacement") ev.push({ type: "reveil", c: c, d: d });
         p.etat = etat; p.depuis = t; p.sur = true;
       }
-      p.x = c.x; p.y = c.y; p.d = d; p.t = t;
+      p.x = c.x + dx; p.y = c.y + dy; p.d = d; p.t = t;
     });
     Object.keys(suivi.c).forEach(function (k) { if (t - suivi.c[k].t > OUBLI_MS) delete suivi.c[k]; });
     return { suivi: suivi, ev: ev };
@@ -1652,8 +1747,9 @@
       var r = brut.l[k];
       if (!r || !Number.isFinite(r.d) || typeof k !== "string" || k.length > 60) return;
       m.l[k] = { n: Number.isFinite(r.n) && r.n >= 1 ? r.n : 1, p: Number.isFinite(r.p) ? r.p : r.d, d: r.d,
-        tr: Array.isArray(r.tr) ? r.tr.filter(function (x) { return x && Number.isFinite(x.x) && Number.isFinite(x.y) && Number.isFinite(x.t) && x.x >= 0 && x.y >= 0 && x.x < 60 && x.y < 60; })
-          .map(function (x) { return { x: x.x, y: x.y, a: liste(x.a, 3), k: CREATURES[x.k] ? x.k : null, t: x.t }; }).slice(-TRACES_MAX) : [] };
+        // (o : case du lieu, décalage de la carte compris, depuis le 10/12 ; sans o, une case de l'écran d'alors, plus dessinée)
+        tr: Array.isArray(r.tr) ? r.tr.filter(function (x) { return x && Number.isFinite(x.x) && Number.isFinite(x.y) && Number.isFinite(x.t) && Math.abs(x.x) < 1e5 && Math.abs(x.y) < 1e5; })
+          .map(function (x) { var z = { x: x.x, y: x.y, a: liste(x.a, 3), k: CREATURES[x.k] ? x.k : null, t: x.t }; if (x.o) z.o = 1; return z; }).slice(-TRACES_MAX) : [] };
     });
     return m;
   }
@@ -1678,7 +1774,7 @@
     if (!lieu || !Number.isFinite(x) || !Number.isFinite(y)) return false;
     var r = mem.l[lieu] || (mem.l[lieu] = { n: 1, p: t, d: t, tr: [] });
     r.tr = r.tr.filter(function (z) { return t - z.t <= TRACE_MS; });
-    r.tr.push({ x: x, y: y, a: liste((noms || []).map(function (n) { return String(n).slice(0, 40); }), 3), k: CREATURES[cle] ? cle : null, t: t });
+    r.tr.push({ x: x, y: y, a: liste((noms || []).map(function (n) { return String(n).slice(0, 40); }), 3), k: CREATURES[cle] ? cle : null, t: t, o: 1 });
     if (r.tr.length > TRACES_MAX) r.tr.splice(0, r.tr.length - TRACES_MAX);
     return true;
   }
@@ -2659,7 +2755,9 @@
     // (v0.119.2 : sa propre couche graphique. Sans elle, chaque image du fond animé faisait repeindre par Chrome toute la page
     // posée au-dessus, panneaux et texte compris, 12 fois par seconde : la frappe s'affichait avec une ou deux images de retard)
     "html.dcc-maquette[data-dcc-fond] body > .dcc-decor { display: block; position: fixed; inset: 0; z-index: -2; pointer-events: none; overflow: hidden; will-change: transform; contain: strict; }",
-    "html.dcc-maquette body > .dcc-decor > canvas { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); image-rendering: pixelated;",
+    // (v0.146.0) Le PNG animé du lieu prend la place de la toile, aux mêmes mesures
+    ".dcc-decor.dcc-anime-png > canvas { visibility: hidden; }",
+    "html.dcc-maquette body > .dcc-decor > :is(canvas, img) { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); image-rendering: pixelated;",
     "  width: max(100vw, calc(100vh * 16 / 9)); height: max(100vh, calc(100vw * 9 / 16)); }",
     // La brume et le halo de la page, repris au-dessus de l'image (le fond de la page est peint dessous), et un voile léger :
     // l'image reste derrière le texte, jamais devant
@@ -6250,15 +6348,16 @@
   }
   function majZonesST() {
     var cc = document.querySelector("#zone_carte #carte_cases"), h = cc && cc.querySelector(":scope > .dcc-st");
-    if (!cc || !window.DCC_ST || !reglages.actif || !reglages.zonesST || !enSouterrain()) { retirerST(cc); sigST = ""; creaturesST = []; precST = []; lieuMemST = null; fantomesST = []; return; }
+    if (!cc || !window.DCC_ST || !reglages.actif || !reglages.zonesST || !enSouterrain()) { retirerST(cc); sigST = ""; creaturesST = []; precST = []; lieuMemST = null; fantomesST = []; fantLieuST = []; souvenirsST = []; return; }
     var carte = cc.closest("#carte") || cc, taille = tailleCarteST(carte), cols = Math.round(taille.w / CASE_ST) || 21, lignes = Math.round(taille.h / CASE_ST) || 21;
     moiST = caseCroixST();
     creaturesST = lireCreaturesST(cc);
     // Les parties du lieu que le jeu recouvre, lues une fois par passage (signature, bandeau de lumière, mémoire)
     var vue = vueST();
     // Lot R : la dernière carte vue hors combat, pour mesurer à quelle distance une créature t'a attaquée
-    if (!enCombat) avantCombatST = { t: Date.now(), moi: moiST, creatures: creaturesST.slice(), lieu: lieuST() };
-    var sig = lieuST() + "|" + cols + "x" + lignes + "|" + versionCarnetST + "|" + visionST() + "/" + vue + "|" + (moiST ? moiST.x + "," + moiST.y : "") + "|" + creaturesST.map(function (c) { return c.x + "," + c.y + c.cle + c.etat; }).join(";");
+    var dec = decalageST();
+    if (!enCombat) avantCombatST = { t: Date.now(), moi: moiST, creatures: creaturesST.slice(), lieu: lieuST(), dec: dec };
+    var sig = lieuST() + "|" + cols + "x" + lignes + "|" + versionCarnetST + "|" + visionST() + "/" + vue + "|" + dec.x + "," + dec.y + "|" + (moiST ? moiST.x + "," + moiST.y : "") + "|" + creaturesST.map(function (c) { return c.x + "," + c.y + c.cle + c.etat; }).join(";");
     if (sig === sigST && h) return;
     var avant = h ? precST : [];
     sigST = sig;
@@ -6328,7 +6427,7 @@
     annonceST = setTimeout(function () { a.hidden = true; }, 6000);
   }
   function anticiperST(cc, j, lignes) {
-    var ST = window.DCC_ST, t = Date.now(), r = ST.suivre(suiviST, creaturesST, moiST, lieuST(), t), svg = j.querySelector("svg");
+    var ST = window.DCC_ST, t = Date.now(), r = ST.suivre(suiviST, creaturesST, moiST, lieuST(), t, decalageST()), svg = j.querySelector("svg");
     suiviST = r.suivi;
     // A1, A3, A5 : rien en combat (le combat a son propre écran)
     if (!enCombat) {
@@ -6395,28 +6494,44 @@
   // case. Z4 : une petite marque au sol là où un combat a commencé contre toi (les 10 dernières du lieu, 7 jours). Z5 : en
   // entrant dans un lieu déjà visité, son niveau (Calme, Fréquenté, Dangereux) en haut de la carte, la raison dite quelques
   // secondes puis gardée dans la bulle. Rien n'est deviné ni demandé au serveur : tout vient de ce que la carte t'a montré.
-  var fantST = null, fantomesST = [], tracesST = [], lieuMemST = null, risqueST = null, ageST = 0, finCombatST = 0, souvenirsST = [];
+  var fantST = null, fantLieuST = [], fantomesST = [], tracesST = [], lieuMemST = null, risqueST = null, ageST = 0, finCombatST = 0, souvenirsST = [];
   // La vue d'un relevé : le lieu et les parties que le jeu recouvre (#masques_carte, ids des masques visibles)
   function vueST() {
     // (l'affichage que le jeu pose lui-même, en style ; le style calculé seulement s'il n'y en a pas)
     return Array.prototype.filter.call(document.querySelectorAll("#zone_carte #masques_carte .masque"), function (m) { return (m.style.display || getComputedStyle(m).display) !== "none"; })
       .map(function (m) { return m.id || "?"; }).sort().join(",");
   }
+  // La carte du jeu est une fenêtre sur le lieu : une case de l'écran + ce décalage = la case du lieu (Carte.executeAction
+  // du jeu). Les fantômes et les traces sont gardés en cases du lieu, puis replacés sur la fenêtre du moment (ta capture du
+  // 10/12 : ils restaient à l'écran quand la carte avait bougé). Pas de moteur (page de test) : aucun décalage
+  function decalageST() {
+    try {
+      var c = pageWin.engine && typeof pageWin.engine.getMap === "function" ? pageWin.engine.getMap() : null;
+      var x = c && typeof c.getOffsetX === "function" ? parseInt(c.getOffsetX(), 10) : 0, y = c && typeof c.getOffsetY === "function" ? parseInt(c.getOffsetY(), 10) : 0;
+      return { x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0 };
+    } catch (e) { return { x: 0, y: 0 }; }
+  }
   function memoireST(cc, h, j, vue, cols, lignes) {
-    var ST = window.DCC_ST, t = Date.now(), lieu = lieuST();
+    var ST = window.DCC_ST, t = Date.now(), lieu = lieuST(), d = decalageST(), dans = function (z) { return z.x >= 0 && z.y >= 0 && z.x < cols && z.y < lignes; };
     // S3 : pas pendant qu'une carte se charge (aucun pion, pas même le tien)
     if (cc.querySelector(".icon_perso")) {
-      var r = ST.voir(fantST, lieu, lieu + "|" + vue, creaturesST, t, enCombat || t - finCombatST < 60000);
+      var duLieu = creaturesST.map(function (c) { return { x: c.x + d.x, y: c.y + d.y, cle: c.cle, nom: c.nom }; });
+      var r = ST.voir(fantST, lieu, lieu + "|" + vue, duLieu, t, enCombat || t - finCombatST < 60000);
       fantST = r.f;
-      fantomesST = r.fantomes.filter(function (f) { return !creaturesST.some(function (c) { return c.x === f.x && c.y === f.y; }); });
+      fantLieuST = r.fantomes;
     }
+    // Replacés sur la fenêtre du moment : tous comptent pour les zones (un rayon peut entrer dans l'écran), seuls ceux de
+    // l'écran sont dessinés et survolés
+    var tousF = fantLieuST.map(function (f) { return { x: f.x - d.x, y: f.y - d.y, cle: f.cle, nom: f.nom, t: f.t, sortie: f.sortie }; })
+      .filter(function (f) { return !creaturesST.some(function (c) { return c.x === f.x && c.y === f.y; }); });
+    fantomesST = tousF.filter(dans);
     // Z5 : la visite, et le niveau du lieu à l'entrée, d'après ce que la mémoire en savait avant elle
     if (memST && lieu) {
       var v = ST.visiter(memST, lieu, t);
       if (v.change) memChangeST();
       if (lieu !== lieuMemST) { lieuMemST = lieu; risqueST = ST.risque(carnetST, v.avant, lieu, t); risqueAfficheST(cc, true); }
     }
-    tracesST = memST ? ST.traces(memST, lieu, t) : [];
+    tracesST = (memST ? ST.traces(memST, lieu, t) : []).filter(function (z) { return z.o; }).map(function (z) { return { x: z.x - d.x, y: z.y - d.y, a: z.a, k: z.k, t: z.t }; }).filter(dans);
     // Z4 : les marques au sol, sous les pions (couche des zones) ; plus pâles avec les jours
     var svgZ = h.querySelector("svg"), gT = svgZ.querySelector(".dcc-st-traces");
     if (!gT) { gT = svgST("g", "dcc-st-traces"); svgZ.insertBefore(gT, svgZ.querySelector(".dcc-st-cible")); }
@@ -6433,7 +6548,7 @@
     }
     // S3 (06/12, ta demande) : la zone de chaque fantôme, en souvenir : contour en pointillé, sans voile, sous les pions ;
     // celle d'une créature sortie de ta vue pâlit plus vite (3 min). Ces zones sont aussi celles de la marge et du survol
-    var agg = mesuresST(), souvenirs = souvenirsST = fantomesST.map(function (f) { return { x: f.x, y: f.y, cle: f.cle, nom: f.nom, mesure: ST.mesureDe(agg, f.cle, f.nom), souvenir: true, t: f.t }; });
+    var agg = mesuresST(), souvenirs = souvenirsST = tousF.map(function (f) { return { x: f.x, y: f.y, cle: f.cle, nom: f.nom, mesure: ST.mesureDe(agg, f.cle, f.nom), souvenir: true, t: f.t }; });
     var zS = ST.cases(souvenirs, cols, lignes), dS = ST.chemins(zS.danger, CASE_ST), pS = ST.chemins(zS.peutEtre, CASE_ST);
     var gS = svgZ.querySelector(".dcc-st-souvenirs");
     if (!gS) { gS = svgST("g", "dcc-st-souvenirs"); ["dcc-st-s-danger", "dcc-st-s-peut"].forEach(function (c) { gS.appendChild(svgST("path", c)); }); svgZ.insertBefore(gS, svgZ.querySelector(".dcc-st-bouge")); }
@@ -6701,7 +6816,7 @@
     // Lot Mémoire (Z4) : la trace de ce combat, sur ta case de la dernière carte vue avant lui
     if (memST && m.av.lieu && m.av.moi) {
       var vu = m.av.creatures.filter(function (x) { return x.nom && adv.some(function (n) { return egal(x.nom, n); }); })[0];
-      if (ST.tracer(memST, m.av.lieu, m.av.moi.x, m.av.moi.y, adv, vu ? vu.cle : null, m.t)) memChangeST();
+      if (ST.tracer(memST, m.av.lieu, m.av.moi.x + (m.av.dec ? m.av.dec.x : 0), m.av.moi.y + (m.av.dec ? m.av.dec.y : 0), adv, vu ? vu.cle : null, m.t)) memChangeST();
     }
     adv.forEach(function (nom) {
       var c = m.av.creatures.filter(function (x) { return x.nom && egal(x.nom, nom); })[0];
@@ -14436,6 +14551,7 @@
     if (!scene) {
       racine.removeAttribute("data-dcc-fond");
       if (sceneDecor && moteursDecor[sceneDecor]) moteursDecor[sceneDecor].arreter();
+      poserAnimDecor(null);
       sceneDecor = null; etatDecor = "";
       return;
     }
@@ -14455,13 +14571,52 @@
     if (racine.getAttribute("data-dcc-fond") !== scene) racine.setAttribute("data-dcc-fond", scene);
     majAnimDecor();
   }
+  // (v0.146.0, lot P1) Le PNG animé de chaque lieu : la toile joue le premier tour de la boucle pendant qu'il se construit,
+  // une image par tâche ; il prend sa place quand la boucle repasse à l'image 0, sans saut. Ensuite le navigateur le joue seul :
+  // plus de script au repos, et le moteur rend la mémoire de ses images. Quatre lieux gardés au plus (100 à 650 Ko chacun).
+  // S'il ne peut pas être construit ou lu, la toile continue comme avant
+  var animsDecor = Object.create(null), ordreAnims = [];
+  function poserAnimDecor(a) {
+    var hote = document.querySelector("body > .dcc-decor"); if (!hote) return;
+    var img = hote.querySelector(":scope > img");
+    if (a && img === a.img) return;
+    if (img) img.remove();
+    if (a) hote.appendChild(a.img);
+    hote.classList.toggle("dcc-anime-png", !!a);
+  }
+  function demanderAnimDecor(scene, m) {
+    if (animsDecor[scene] || !m.animation) return;
+    var a = animsDecor[scene] = { img: null };
+    // Après un tour de boucle (96 images à 12 par seconde) : la toile a déjà calculé toutes les images, il ne reste qu'à les
+    // compresser ; rien ne s'ajoute au démarrage de la page. Si la boucle ne joue plus, on redemandera à la reprise
+    setTimeout(function () {
+      if (sceneDecor !== scene || etatDecor !== "joue" || moteursDecor[scene] !== m) { if (animsDecor[scene] === a) delete animsDecor[scene]; return; }
+      construireAnimDecor(scene, m, a);
+    }, (m.L || 96) / 12 * 1000 + 500);
+  }
+  function construireAnimDecor(scene, m, a) {
+    m.animation(function (url) {
+      if (!url) { a.echec = true; return; }
+      var img = new Image(); img.alt = ""; img.decoding = "async"; img.src = url;
+      (img.decode ? img.decode() : Promise.resolve()).then(function () {
+        a.img = img;
+        ordreAnims = ordreAnims.filter(function (s) { return s !== scene; }); ordreAnims.unshift(scene);
+        ordreAnims.slice(4).forEach(function (s) { if (s !== sceneDecor) { delete animsDecor[s]; ordreAnims.splice(ordreAnims.indexOf(s), 1); } });
+        if (moteursDecor[scene] === m && m.oublier) m.oublier();
+        if (sceneDecor === scene && etatDecor === "joue") m.quand(0, majAnimDecor);
+      }, function () { a.echec = true; });
+    });
+  }
   function majAnimDecor() {
     // Le moteur lit encore son image : son rappel « pret » relancera
     var m = sceneDecor && moteursDecor[sceneDecor]; if (!m || !m.estPret()) return;
-    var voulu = mouvementPermis() && !document.hidden ? "joue" : "fixe";
+    var a = animsDecor[sceneDecor];
+    var voulu = mouvementPermis() && !document.hidden ? (a && a.img ? "png" : "joue") : "fixe";
     if (voulu === etatDecor) return;
     etatDecor = voulu;
-    if (voulu === "joue") m.jouer(); else m.figer();
+    if (voulu === "png") { m.arreter(); poserAnimDecor(a); return; }
+    poserAnimDecor(null);
+    if (voulu === "joue") { m.jouer(); demanderAnimDecor(sceneDecor, m); } else m.figer();
   }
   document.addEventListener("visibilitychange", function () { etape("décor", majAnimDecor); });
 
@@ -15407,6 +15562,13 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.146.0", "Fond animé sans script (lot P)", [
+      ["146-fond", "Maquette, réglage Mouvement « Discret » ou « Expressif » : le fond du lieu s’anime comme avant ; au bout d’une quinzaine de secondes il passe au PNG animé sans saut visible (mêmes images, même rythme) ; en changeant de lieu puis en revenant, il reprend tout de suite"],
+      ["146-fige", "Mouvement « Aucun », combat ou onglet caché : le fond s’immobilise comme avant, et repart au retour"]]],
+    ["0.145.1", "Souterrains : la carte qui se recentre sur toi", [
+      ["1451-fantome", "Souterrains : marche quelques cases après qu'une créature a disparu : son fantôme et sa zone en souvenir restent à sa vraie place (ils glissent avec la carte) ; quand cette place sort de la carte, le cercle part, la zone reste dessinée tant qu'elle entre dans l'écran"],
+      ["1451-approche", "Souterrains : avance vers un rat immobile : pas de pointe ambre ni de son « approche » (c'est toi qui bouges) ; ils ne viennent que si le rat se rapproche de lui-même"],
+      ["1451-trace", "Souterrains : après un combat, la croix rose reste sur la case où tu étais, même quand la carte s'est recentrée ; les traces d'avant la 0.145.1 ne sont plus dessinées (elles comptent encore pour le niveau du lieu)"]]],
     ["0.145.0", "Noms longs (lot N)", [
       ["145-emploi", "Registre : un emploi long (entreprise et poste) tient sur 3 lignes au plus, finies par « … » ; le logement et les quêtes restent à l'écran ; au survol de la ligne, une bulle donne l'entreprise et le poste en entier"],
       ["145-lieu", "Plaque du lieu (sous la carte) : l'adresse ne s'écrit plus sur la description, elle se range à droite sur une ligne ; trop longue, elle finit par « … » et se lit en entier au survol"],
@@ -16101,7 +16263,7 @@
       carnetST = ST.carnetNeuf();
       carnetChange();
       // Lot Mémoire : les traces de combat et le niveau des lieux partent avec le carnet
-      memST = ST.memoireNeuve(); fantST = null; lieuMemST = null;
+      memST = ST.memoireNeuve(); fantST = null; fantLieuST = []; lieuMemST = null;
       memChangeST();
       sigST = "";
       etape("souterrains", majZonesST);
