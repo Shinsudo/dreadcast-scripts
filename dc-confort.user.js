@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.146.0
+// @version      0.146.1
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Rend l'écran de Dreadcast et son forum plus lisibles. Le Courrier, façon DDM V2, lit les messages auprès du jeu et envoie tes réponses, à ta demande seulement.
@@ -48,7 +48,7 @@
    Repères du jeu : DOM-JEU.md (relevés du 23 et du 24/10/2026). */
 (function () {
   "use strict";
-  var VERSION = "0.146.0";
+  var VERSION = "0.146.1";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -1446,16 +1446,18 @@
     return { danger: danger, peutEtre: peutEtre };
   }
   // Deux tracés SVG pour un ensemble de cases de taille t : le remplissage (un carré par case) et le contour (les seuls
-  // côtés qui bordent une case hors de l'ensemble : les zones voisines n'ont pas de trait entre elles)
-  function chemins(ens, t) {
-    var plein = [], bord = [];
+  // côtés qui bordent une case hors de l'ensemble : les zones voisines n'ont pas de trait entre elles). Avec la taille de la
+  // carte (cols × lignes), pas de trait sur le bord de la carte : la zone continue au-delà, ce n'est pas sa limite (ta capture
+  // du 10/12)
+  function chemins(ens, t, cols, lignes) {
+    var plein = [], bord = [], C = cols > 0 ? cols : Infinity, L = lignes > 0 ? lignes : Infinity, O = cols > 0 ? 0 : -Infinity;
     Object.keys(ens).forEach(function (k) {
       var p = k.split("_"), x = +p[0], y = +p[1], X = x * t, Y = y * t;
       plein.push("M" + X + " " + Y + "h" + t + "v" + t + "h-" + t + "z");
-      if (!ens[x + "_" + (y - 1)]) bord.push("M" + X + " " + Y + "h" + t);
-      if (!ens[x + "_" + (y + 1)]) bord.push("M" + X + " " + (Y + t) + "h" + t);
-      if (!ens[(x - 1) + "_" + y]) bord.push("M" + X + " " + Y + "v" + t);
-      if (!ens[(x + 1) + "_" + y]) bord.push("M" + (X + t) + " " + Y + "v" + t);
+      if (!ens[x + "_" + (y - 1)] && y - 1 >= O) bord.push("M" + X + " " + Y + "h" + t);
+      if (!ens[x + "_" + (y + 1)] && y + 1 < L) bord.push("M" + X + " " + (Y + t) + "h" + t);
+      if (!ens[(x - 1) + "_" + y] && x - 1 >= O) bord.push("M" + X + " " + Y + "v" + t);
+      if (!ens[(x + 1) + "_" + y] && x + 1 < C) bord.push("M" + (X + t) + " " + Y + "v" + t);
     });
     return { plein: plein.join(""), bord: bord.join("") };
   }
@@ -6259,7 +6261,7 @@
     disparusST = [];
   }
   function tracerST(g, liste, cols, lignes) {
-    var ST = window.DCC_ST, z = ST.cases(liste, cols, lignes), d = ST.chemins(z.danger, CASE_ST), p = ST.chemins(z.peutEtre, CASE_ST);
+    var ST = window.DCC_ST, z = ST.cases(liste, cols, lignes), d = ST.chemins(z.danger, CASE_ST, cols, lignes), p = ST.chemins(z.peutEtre, CASE_ST, cols, lignes);
     [["dcc-st-danger", d.plein], ["dcc-st-bord", d.bord], ["dcc-st-halo", d.bord], ["dcc-st-peut", p.plein], ["dcc-st-peut-bord", p.bord], ["dcc-st-peut-halo", p.bord]].forEach(function (x) {
       var path = g.querySelector("." + x[0]);
       if (path && path.getAttribute("d") !== x[1]) path.setAttribute("d", x[1]);
@@ -6549,7 +6551,7 @@
     // S3 (06/12, ta demande) : la zone de chaque fantôme, en souvenir : contour en pointillé, sans voile, sous les pions ;
     // celle d'une créature sortie de ta vue pâlit plus vite (3 min). Ces zones sont aussi celles de la marge et du survol
     var agg = mesuresST(), souvenirs = souvenirsST = tousF.map(function (f) { return { x: f.x, y: f.y, cle: f.cle, nom: f.nom, mesure: ST.mesureDe(agg, f.cle, f.nom), souvenir: true, t: f.t }; });
-    var zS = ST.cases(souvenirs, cols, lignes), dS = ST.chemins(zS.danger, CASE_ST), pS = ST.chemins(zS.peutEtre, CASE_ST);
+    var zS = ST.cases(souvenirs, cols, lignes), dS = ST.chemins(zS.danger, CASE_ST, cols, lignes), pS = ST.chemins(zS.peutEtre, CASE_ST, cols, lignes);
     var gS = svgZ.querySelector(".dcc-st-souvenirs");
     if (!gS) { gS = svgST("g", "dcc-st-souvenirs"); ["dcc-st-s-danger", "dcc-st-s-peut"].forEach(function (c) { gS.appendChild(svgST("path", c)); }); svgZ.insertBefore(gS, svgZ.querySelector(".dcc-st-bouge")); }
     [["dcc-st-s-danger", dS.bord], ["dcc-st-s-peut", pS.bord]].forEach(function (x) { var pa = gS.querySelector("." + x[0]); if (pa.getAttribute("d") !== x[1]) pa.setAttribute("d", x[1]); });
@@ -6671,7 +6673,7 @@
     var ST = window.DCC_ST, t = h.dccTaille || { cols: 21, lignes: 21 }, z = ST.cases([cible], t.cols, t.lignes);
     // Le contour de sa zone entière (danger et bande), pour la voir seule parmi les autres
     Object.keys(z.peutEtre).forEach(function (k) { z.danger[k] = true; });
-    path.setAttribute("d", ST.chemins(z.danger, CASE_ST).bord);
+    path.setAttribute("d", ST.chemins(z.danger, CASE_ST, t.cols, t.lignes).bord);
     // Deux lignes : le nom et ta distance, puis la fiche en petit
     f.textContent = "";
     var txt = ST.fiche(cible.cle).split(" · "), l1 = el("span", "dcc-st-l1"), l2 = el("span", "dcc-st-l2"), espece = txt.shift();
@@ -15562,6 +15564,8 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.146.1", "Souterrains : zones au bord de la carte", [
+      ["1461-bord", "Souterrains : une zone (vue ou en souvenir) qui dépasse de la carte n'a plus de pointillé le long du cadre ; son contour ne court que côté carte, la zone continue au-delà"]]],
     ["0.146.0", "Fond animé sans script (lot P)", [
       ["146-fond", "Maquette, réglage Mouvement « Discret » ou « Expressif » : le fond du lieu s’anime comme avant ; au bout d’une quinzaine de secondes il passe au PNG animé sans saut visible (mêmes images, même rythme) ; en changeant de lieu puis en revenant, il reprend tout de suite"],
       ["146-fige", "Mouvement « Aucun », combat ou onglet caché : le fond s’immobilise comme avant, et repart au retour"]]],
