@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.148.1
+// @version      0.149.0
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Édition forum, conforme au règlement des scripts tiers. Rend l'écran de Dreadcast et son forum plus lisibles : chat, Courrier, carte, notifications, sons. Aucune action automatique, aucun avantage de jeu, aucune donnée envoyée ailleurs.
@@ -44,10 +44,10 @@
    · Code lisible, non minifié, non obfusqué. Les longues chaînes « data:image/png;base64,… » sont les 16 fonds animés des
      lieux (images PNG, construites par confort/outils/construire-fonds.js) ; les tracés SVG sont les icônes Lucide.
    · Il ne remplace aucune fonction du jeu. Tous ses identifiants et classes commencent par « dcc- ».
-   Édition produite par confort/outils/edition-forum.cjs à partir de DC Confort 0.148.1. */
+   Édition produite par confort/outils/edition-forum.cjs à partir de DC Confort 0.149.0. */
 (function () {
   "use strict";
-  var VERSION = "0.148.1";
+  var VERSION = "0.149.0";
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -4250,6 +4250,15 @@
     // L'aperçu de ce qui part : une ligne posée juste au-dessus du champ, hors du flux (la grille du jeu ne bouge pas)
     "html.dcc-maquette.dcc-chat-aide:not(.dcc-cede-chat) #chatForm .dcc-apercu.dcc-on { display: block; position: absolute; left: 0; right: 0; bottom: 100%; margin: 0 0 4px; padding: 4px 8px; box-sizing: border-box; max-height: 3.2em; overflow: hidden; pointer-events: none; font: 12px/1.4 var(--dcc-texte, 'Segoe UI', sans-serif); color: var(--dcc-t2); background: var(--dcc-menu); border: 1px solid rgb(var(--dcc-filet-rvb) / .3); border-radius: 4px; z-index: 2; }",
     "html.dcc-maquette.dcc-chat-aide:not(.dcc-cede-chat) #chatForm .dcc-apercu.dcc-on::before { content: 'Partira ainsi : '; color: var(--dcc-t3); }",
+    // Lot L2 : ta réplique partie, au même endroit que l'aperçu, en attendant que le jeu la montre dans le chat
+    "#chatForm .dcc-partie { display: none; }",
+    "html.dcc-maquette.dcc-chat-aide:not(.dcc-cede-chat) #chatForm .dcc-partie.dcc-on { display: flex; align-items: center; gap: 8px; position: absolute; left: 0; right: 0; bottom: 100%; margin: 0 0 4px; padding: 4px 8px; box-sizing: border-box; font: 12px/1.4 var(--dcc-texte, 'Segoe UI', sans-serif); color: var(--dcc-t2); background: var(--dcc-menu); border: 1px solid rgb(var(--dcc-filet-rvb) / .3); border-radius: 4px; z-index: 2; }",
+    "html.dcc-maquette.dcc-chat-aide:not(.dcc-cede-chat) #chatForm .dcc-apercu.dcc-on ~ .dcc-partie { display: none; }",
+    "#chatForm .dcc-partie-etat { flex: none; color: var(--dcc-t3); }",
+    "#chatForm .dcc-partie-texte { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-style: italic; }",
+    "#chatForm .dcc-partie.dcc-retard { border-color: var(--dcc-or-texte); }",
+    "#chatForm .dcc-partie.dcc-retard .dcc-partie-etat { color: var(--dcc-or-texte); }",
+    "#chatForm .dcc-partie button { flex: none; min-height: 24px; }",
     // Annonce pour les lecteurs d'écran : présente, mais hors de l'écran
     "#chatForm .dcc-annonce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }",
     // Les initiales (et le « ? » d'un inconnu) sont dans un attribut : copier une ligne ne les emporte pas
@@ -4799,6 +4808,8 @@
     return av;
   }
 
+  // Lot L2 : tes répliques parties, pas encore revenues dans le chat (voir majPartieChat)
+  var attentesChat = [], partieChat = null;
   function estLigne(n) { return n && n.nodeType === 1 && n.classList.contains("msg"); }
   // Deux répliques sous le même en-tête : le même nom (et le même destinataire, « Ilyan@Pip »), dites de la même voix. La
   // seconde peut taire son nom ; une action, qui commence par lui, le garde toujours.
@@ -4830,7 +4841,11 @@
     }
     var mt = ligne.querySelector(".moment"), hm = mt && (mt.textContent.match(/(\d{1,2})[:h](\d{2})/) || []);
     if (hm && hm[1]) mt.setAttribute("data-dcc-h", (hm[1].length < 2 ? "0" : "") + hm[1] + ":" + hm[2]);
-    if (nom && moi() && egal(nom, moi())) ligne.classList.add("dcc-moi");
+    if (nom && moi() && egal(nom, moi())) {
+      ligne.classList.add("dcc-moi");
+      // Ta réplique est revenue : la plus ancienne en attente s'efface (lot L2)
+      if (attentesChat && attentesChat.length) { attentesChat.shift(); majPartieChat(); }
+    }
     surlignerNom(ligne, nom);
     noterHistorique(ligne);
     if (filtreChat === "moi" && pupitre()) marquerConcerne(ligne);
@@ -5030,10 +5045,66 @@
       return;
     }
     var avant = champ.value;
+    avantChat = avant;
     champ.value = t.texte;
     // Le jeu vide le champ quand il a pris la réplique. S'il ne l'a pas prise, le champ garderait les balises : ta
     // phrase d'origine y est remise (15/11/2026).
     if (t.texte !== avant) setTimeout(function () { if (champ.value === t.texte) { champ.value = avant; if (compteur) compteur.maj(); } }, 600);
+  }, true);
+
+  // ---------- Lot L2 (17/12/2026) : ta réplique affichée dès ton envoi ----------
+  // Le jeu met quelques secondes à renvoyer une réplique dans le chat. Dès ton envoi, elle s'affiche au-dessus du champ,
+  // « Envoi… » ; elle s'efface quand ta ligne arrive. Après 8 s sans elle : « Pas encore dans le chat » et « Remettre mon
+  // texte », qui la remet dans le champ : c'est toi qui renvoies, rien ne part tout seul. Aucune requête de plus.
+  // Seulement dans le Pupitre, avec les aides du chat, ton nom connu (sans lui, ta ligne ne se reconnaît pas).
+  var ATTENTE_CHAT_MS = 8000, OUBLI_CHAT_MS = 45000, avantChat = "", minuteurPartie = 0;
+  function texteSansBalises(t) { return String(t).replace(/\[\/?(?:c(?:=[0-9A-Fa-f]{6})?|i|b)\]/g, "").replace(/\s+/g, " ").trim(); }
+  function majPartieChat() {
+    var form = document.getElementById("chatForm");
+    clearTimeout(minuteurPartie);
+    attentesChat = attentesChat.filter(function (a) { return Date.now() - a.t < OUBLI_CHAT_MS; });
+    var dern = attentesChat[attentesChat.length - 1];
+    if (!dern || !form) { if (partieChat) partieChat.classList.remove("dcc-on"); return; }
+    if (!partieChat || partieChat.parentNode !== form) { partieChat = el("div", "dcc-partie"); form.appendChild(partieChat); }
+    var age = Date.now() - dern.t, retard = age >= ATTENTE_CHAT_MS, garde = partieChat.contains(document.activeElement);
+    partieChat.textContent = "";
+    partieChat.append(el("span", "dcc-partie-etat", retard ? "Pas encore dans le chat" : "Envoi…"), el("span", "dcc-partie-texte", dern.vu + (attentesChat.length > 1 ? " (+" + (attentesChat.length - 1) + ")" : "")));
+    if (retard) {
+      var re = k(el("button", null, "Remettre mon texte"), "alerte s");
+      re.title = "Remet ta réplique dans le champ ; à toi de la renvoyer";
+      re.addEventListener("click", function () {
+        var champ = form.querySelector(".text_chat");
+        attentesChat.splice(attentesChat.indexOf(dern), 1);
+        if (champ) {
+          champ.value = dern.avant + (champ.value.trim() ? " " + champ.value : "");
+          if (compteur) compteur.maj();
+          champ.focus();
+        }
+        majPartieChat();
+      });
+      partieChat.appendChild(re);
+      if (garde) re.focus();
+    }
+    partieChat.title = dern.vu;
+    partieChat.classList.toggle("dcc-retard", retard);
+    partieChat.classList.add("dcc-on");
+    minuteurPartie = setTimeout(majPartieChat, retard ? OUBLI_CHAT_MS - age : ATTENTE_CHAT_MS - age);
+  }
+  // Après la mise en forme (l'écouteur au-dessus, inscrit avant) : un envoi refusé là n'arrive pas jusqu'ici
+  document.addEventListener("submit", function (e) {
+    var form = e.target, avant = avantChat;
+    avantChat = "";
+    if (!form || form.id !== "chatForm" || !raccourcisActifs() || !pupitre() || !moi()) return;
+    var champ = form.querySelector(".text_chat");
+    if (!champ || !champ.value.trim()) return;
+    var envoye = champ.value, a = { t: Date.now(), avant: avant || envoye, vu: texteSansBalises(envoye) };
+    attentesChat.push(a);
+    if (attentesChat.length > 5) attentesChat.shift();
+    majPartieChat();
+    // Le jeu n'a pas pris la réplique (elle est encore dans le champ) : rien n'est parti, rien à attendre
+    setTimeout(function () {
+      if ((champ.value === envoye || champ.value === a.avant) && attentesChat.indexOf(a) >= 0) { attentesChat.splice(attentesChat.indexOf(a), 1); majPartieChat(); }
+    }, 700);
   }, true);
 
   // ---------- Commandes de narration ----------
@@ -8222,10 +8293,35 @@
     if (vides) { r.appendChild(el("em", null, "le jeu n'a rien rendu")); return r; }
     var bt = k(el("button", "dcc-im-charger", enCours ? "Chargement…" : echec ? "Réessayer" : "Lire le plus récent"), "puce");
     bt.disabled = enCours;
-    bt.title = "Lit un message auprès du jeu, comme un clic dans sa fenêtre";
-    bt.addEventListener("click", function () { chargerIm(conv, liste.slice(-CHARGE_PLUS).reverse().map(function (m) { return m.id; })); });
+    bt.title = "Lit un message auprès du jeu, comme un clic dans sa fenêtre" + " (Alt+↑)";
+    r.setAttribute("data-premier", a.id);
+    bt.addEventListener("click", function () { lireTrouIm(conv, r, liste); });
     r.appendChild(bt);
     return r;
+  }
+  // Lot L1 (17/12/2026) : lire en remontant sans viser. Le trou dont on lit reste à sa place dans la fenêtre (il glissait
+  // vers le haut de la hauteur de chaque message lu) ; s'il était hors de vue (Alt+↑ depuis le bas du fil), il vient en
+  // haut, avec le message lu juste dessous.
+  function lireTrouIm(conv, r, liste) {
+    var f = r.closest(".dcc-im-fil"), e = etatConv(conv), bt = r.querySelector(".dcc-im-charger");
+    if (bt && bt.disabled) return;
+    var dy = f ? r.offsetTop - f.scrollTop : 0, vu = !!f && dy >= 0 && dy + r.offsetHeight <= f.clientHeight;
+    var ids = liste.slice(-CHARGE_PLUS).reverse().map(function (m) { return m.id; });
+    e.ancreLecture = { premier: r.getAttribute("data-premier"), id: ids[0], dy: vu ? dy : 8, t: Date.now() };
+    chargerIm(conv, ids);
+  }
+  // Alt+↑ : le trou le plus récent qui a encore un bouton « Lire » actif
+  function lireSuivantIm(conv) {
+    var w = fenetresIm[conv], trous = w ? w.querySelectorAll(".dcc-im-fil .dcc-im-trou") : [];
+    for (var i = trous.length - 1; i >= 0; i--) {
+      var bt = trous[i].querySelector(".dcc-im-charger");
+      if (!bt) continue;
+      if (bt.disabled) return; // une lecture en cours : la touche attend qu'elle finisse
+      bt.focus();
+      bt.click();
+      return;
+    }
+    annoncerPupitre("Tous les messages de cette conversation sont lus");
   }
   // Échap dans une fenêtre du Courrier qui a un texte en cours : il ne ferme pas du premier coup (le brouillon serait gardé,
   // mais la fenêtre disparaissait sous tes doigts) ; un second Échap dans les 2 s ferme (lot 125, K5, C11 de l'audit)
@@ -8862,6 +8958,12 @@
         }
         else if (!e.defaultPrevented && !(e.target.closest && e.target.closest(".dcc-im-recherche, .dcc-gestion-entetes"))) { e.preventDefault(); if (echapFerme(w)) fermerIm(conv, true); }
       }
+      // Alt+↑ : le message suivant en remontant le fil, comme un clic sur « Lire » du dernier trou. Une touche = une
+      // lecture : la touche tenue enfoncée ne répète rien (lot L1, 17/12/2026)
+      if (t === "keydown" && e.key === "ArrowUp" && e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
+        e.preventDefault();
+        if (!e.repeat) lireSuivantIm(conv);
+      }
       e.stopPropagation();
     }); });
     w.tabIndex = -1;
@@ -9315,6 +9417,8 @@
       vider();
       if (etat.envoi || etat.parti) { var env = el("div", "dcc-im-msg dcc-im-moi dcc-im-envoi" + (etat.envoi ? "" : " dcc-im-parti")), bu = el("div", "dcc-im-bulle"); bu.append(corpsIm(etat.envoi ? etat.envoi.complet || etat.envoi.texte : etat.parti.texte), el("span", "dcc-im-heure", etat.envoi ? "envoi…" : "envoyé")); env.appendChild(bu); frag.appendChild(env); }
       if (!msgs.length) frag.appendChild(el("p", "dcc-im-vide", "Aucun message dans cette conversation."));
+      // Lot L1 : le bouton « Lire » qui avait le focus le retrouve une fois le fil redessiné (Entrée répétée, Alt+↑)
+      var actif = document.activeElement, focTrou = actif && f.contains(actif) && actif.closest(".dcc-im-trou"), focPremier = focTrou ? focTrou.getAttribute("data-premier") : null;
       f.textContent = "";
       f.appendChild(frag);
       if (!etat.premier && avant && msgs.length > avant) {
@@ -9322,8 +9426,16 @@
         neufs.forEach(function (b) { b.classList.add("dcc-im-arrive"); });
         setTimeout(function () { neufs.forEach(function (b) { b.classList.remove("dcc-im-arrive"); }); }, 800);
       }
-      var ligneNv = f.querySelector(".dcc-im-nouveau");
-      if (etat.premier && ligneNv) f.scrollTop = Math.max(0, ligneNv.offsetTop - 40);
+      var ligneNv = f.querySelector(".dcc-im-nouveau"), al = etat.ancreLecture;
+      etat.ancreLecture = null;
+      // Lot L1 : une lecture demandée depuis un trou ; le trou (ou, s'il n'en reste rien, le message lu) garde sa place
+      var aTrou = al && Date.now() - al.t < 3000 && (f.querySelector(".dcc-im-trou[data-premier='" + al.premier + "']") || f.querySelector(".dcc-im-msg[data-id='" + al.id + "']"));
+      if (focPremier) {
+        var tF = f.querySelector(".dcc-im-trou[data-premier='" + focPremier + "']"), btTrou = (tF && tF.querySelector(".dcc-im-charger")) || Array.prototype.slice.call(f.querySelectorAll(".dcc-im-charger")).pop();
+        try { (btTrou || f).focus({ preventScroll: true }); } catch (x) { (btTrou || f).focus(); }
+      }
+      if (aTrou && !etat.premier) f.scrollTop = Math.max(0, aTrou.offsetTop - al.dy);
+      else if (etat.premier && ligneNv) f.scrollTop = Math.max(0, ligneNv.offsetTop - 40);
       else if (etat.premier || auBas) f.scrollTop = f.scrollHeight;
       else {
         // Ce que tu lisais reste à sa place, que les messages se remplissent au-dessus ou en dessous
@@ -14069,7 +14181,7 @@
   // Les raccourcis clavier de DC Confort, en une fiche (palette, « Raccourcis clavier ») ; Échap ou un clic à côté la ferme
   var ficheTouches = null;
   var TOUCHES = [["Ctrl K", "Palette : chercher une action, une fenêtre, un réglage"], ["Alt Maj C", "Réglages de DC Confort"], ["Ctrl + point", "En scène : Focus, Ne pas déranger et noms de tous ; le refaire rend tes réglages"],
-    ["Alt ← ↑ → ↓", "Déplacer la fenêtre active de 10 px (Maj : 1 px)"], ["Double-clic sur un en-tête", "Réduire la fenêtre (barre « Réduites » en bas)"],
+    ["Alt ← ↑ → ↓", "Déplacer la fenêtre active de 10 px (Maj : 1 px)"], ["Alt ↑ dans le Courrier", "Lire le message suivant en remontant le fil, un par appui"], ["Double-clic sur un en-tête", "Réduire la fenêtre (barre « Réduites » en bas)"],
     ["Échap", "Fermer la palette ou le panneau, annuler un glisser de fenêtre"], ["/ puis un nom, Tab", "Dans le chat : insérer un de tes modèles"],
     ["*sourit*", "Dans une réplique : devient une action"], ["Ctrl+Entrée", "Valider un import de réglages"]];
   function ouvrirTouches() {
@@ -14096,6 +14208,10 @@
   // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
   // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
   var RECETTE = [
+    ["0.149.0", "Lire vite, réplique affichée tout de suite", [
+      ["149-lire", "Courrier : dans une longue conversation, clique « Lire le plus récent » plusieurs fois de suite sans bouger la souris : le bouton reste sous le curseur, chaque clic lit un message"],
+      ["149-clavier", "Courrier : Alt+↑ dans la fenêtre lit le message suivant en remontant (une lecture par appui, rien si tu tiens la touche) ; Entrée sur le bouton « Lire » fait de même et le focus y reste"],
+      ["149-chat", "Chat (Pupitre) : ta réplique s'affiche « Envoi… » au-dessus du champ dès Entrée et s'efface quand ta ligne arrive ; coupe le réseau : après 8 s, « Pas encore dans le chat » et « Remettre mon texte »"]]],
     ["0.146.0", "Fond animé sans script (lot P)", [
       ["146-fond", "Maquette, réglage Mouvement « Discret » ou « Expressif » : le fond du lieu s’anime comme avant ; au bout d’une quinzaine de secondes il passe au PNG animé sans saut visible (mêmes images, même rythme) ; en changeant de lieu puis en revenant, il reprend tout de suite"],
       ["146-fige", "Mouvement « Aucun », combat ou onglet caché : le fond s’immobilise comme avant, et repart au retour"]]],

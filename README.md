@@ -11,7 +11,7 @@ Cette édition est faite pour respecter le règlement de Dreadcast sur les scrip
 - **aucune automatisation** : il ne clique jamais et n'envoie rien à ta place ; le clic final est toujours le tien ;
 - **aucune donnée envoyée ailleurs** : pas de base de données externe ; réglages, brouillons et historique du chat restent dans ton navigateur ;
 - **aucun avantage de jeu voulu** : il remet en forme ce que le jeu affiche déjà et ne révèle rien de caché ;
-- **Courrier** : un message lu par clic, rien n'est relu sans toi ;
+- **Courrier** : un message lu par clic (ou par appui sur Alt+↑), rien n'est relu sans toi ;
 - **code lisible**, non minifié, non obfusqué ; le détail de ses requêtes est en tête du script.
 
 Gratuit, libre d'accès. Ce dépôt est rempli automatiquement : ne pas modifier les fichiers ici.
