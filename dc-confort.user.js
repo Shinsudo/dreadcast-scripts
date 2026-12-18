@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Confort
 // @namespace    deck.local
-// @version      0.149.0
+// @version      0.150.0
 // @updateURL    https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Shinsudo/dreadcast-scripts/main/dc-confort.user.js
 // @description  Édition forum, conforme au règlement des scripts tiers. Rend l'écran de Dreadcast et son forum plus lisibles : chat, Courrier, carte, notifications, sons. Aucune action automatique, aucun avantage de jeu, aucune donnée envoyée ailleurs.
@@ -44,10 +44,25 @@
    · Code lisible, non minifié, non obfusqué. Les longues chaînes « data:image/png;base64,… » sont les 16 fonds animés des
      lieux (images PNG, construites par confort/outils/construire-fonds.js) ; les tracés SVG sont les icônes Lucide.
    · Il ne remplace aucune fonction du jeu. Tous ses identifiants et classes commencent par « dcc- ».
-   Édition produite par confort/outils/edition-forum.cjs à partir de DC Confort 0.149.0. */
+   Édition produite par confort/outils/edition-forum.cjs à partir de DC Confort 0.150.0. */
 (function () {
   "use strict";
-  var VERSION = "0.149.0";
+  var VERSION = "0.150.0";
+  // Les neuf points soumis au staff (confort/edition-forum/TICKET-STAFF.md) : un refus = passer sa ligne à false. Chaque
+  // valeur est vérifiée à l'entrée de la fonction (étape de démarrage, palette, réglages, son) : false éteint la fonction
+  // entière, sans erreur. Tous à true tant que le staff n'a pas répondu.
+  var TICKET = {
+    courrierFil: true,   // 1 Courrier en fil (fenêtres en bulles)
+    modeles: true,       // 2 modèles de message insérés à la main
+    comAitl: true,       // 3 commandes de narration /com et /aitl
+    historique: true,    // 4 historique du chat sur 7 jours
+    fouille: true,       // 5 fouille : minuteur, journal et statistiques
+    pleinDans: true,     // 6 Neuvopack : « plein dans… »
+    terminalCsv: true,   // 7 terminal portable : copie en CSV
+    combat: true,        // 8 combat affiché : journal, bilan, munitions, fil du tour (C1), action retenue (C2), touche Tir (C7)
+    h7Combat: true,      // 8 (suite) liseré de santé critique sur la carte du combat (H7)
+    sonVol: true         // 9 son distinct pour un vol
+  };
   var racine = document.documentElement;
   // Les éléments que DC Confort crée : un changement fait dedans ne relance pas l'observateur (audit de phase 6, n° 14)
   var nos = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -1371,7 +1386,14 @@
     // Couches locales, chacune dans un bloc du jeu : pion sur sa case, pion en combat, bulles, porteur de bulle et pion survolé
     // (devant les pions du jeu, dans #carte), ordre des tours (sous celui du jeu, 9 999), menu du bandeau
     pion: 2, bulles: 5, pionCombat: 6, porteur: 136, survol: 140, tours: 1003, menuJeu: 300050 };
-  var JETONS = "--dcc-h-s: 28px; --dcc-h-m: 36px; --dcc-h-l: 44px; --dcc-d-survol: 90ms; --dcc-d-fondu: 110ms; --dcc-d-menu: 180ms; --dcc-d-panneau: 220ms; --dcc-d-trace: 500ms; --dcc-d-attente: 4s;" +
+  var JETONS = "--dcc-h-s: 28px; --dcc-h-m: 36px; --dcc-h-l: 44px; --dcc-d-survol: 90ms; --dcc-d-fondu: 110ms; --dcc-d-menu: 180ms; --dcc-d-panneau: 220ms; --dcc-d-trace: 500ms; --dcc-d-attente: 4s; --dcc-combat-filet: #c46a72;" +
+    // Lot H : les jetons de la grammaire du HUD (direction B) et du Jeu d'origine (--dco-…), couleurs de famille d'objet comprises
+    " --dcc-filet-actif: rgb(var(--dcc-acc-rvb) / .60); --dcc-lueur: 0 0 6px rgb(var(--dcc-acc-rvb) / .32); --dcc-lueur-texte: 0 0 6px rgb(var(--dcc-acc-rvb) / .40);" +
+    " --dcc-lueur-danger: 0 0 6px rgb(var(--dcc-danger-rvb) / .35); --dcc-coupe: 10px; --dcc-coupe-s: 6px; --dcc-equerre: 14px; --dcc-equerre-e: 2px; --dcc-espace-etiquette: .12em;" +
+    " --dcc-bord-danger: inset 0 0 48px 6px rgb(var(--dcc-danger-rvb) / .28); --dcc-bulle-fond: #0a1626;" +
+    " --dcc-act-travail-rvb: 127 184 224; --dcc-act-soin-rvb: 95 196 176; --dcc-act-repare-rvb: 185 176 122; --dcc-reseau-rvb: 201 191 245; --dcc-calme-rvb: 169 182 201; --dcc-ok-rvb: 79 193 166;" +
+    " --dco-holo: #7beeff; --dco-holo-halo: rgb(51 204 204 / .55); --dco-filet-sourd: #2e5057; --dco-bouton-texte: #006f8c; --dco-usure-rouge: #ff7884; --dco-valeur: #d2c556; --dco-calme: #999999;" +
+    " --dco-blanc: #fff; --dcc-d-compte: 300ms; --dcc-d-gain: 1780ms; --dcc-d-heure: 4s; --dcc-d-lent: 600ms; --dcc-d-balayage: 500ms; --dco-lueur: 0 0 8px var(--dco-holo-halo); --dco-bord-danger: inset 0 0 40px 4px rgb(196 106 114 / .14); --dco-gris-clair: #b4c4cc; --dco-bonus: #dbffff;" +
     // Lot U2 : deux courbes. Ce qui entre décélère (arrive vite, se pose doucement), ce qui sort accélère (part sans traîner)
     " --dcc-c-entree: cubic-bezier(.2, .8, .2, 1); --dcc-c-sortie: cubic-bezier(.4, 0, 1, 1);" +
     " --dcc-ardoise-1: #06091a; --dcc-ardoise-2: #0a0f1a; --dcc-ardoise-3: #141e31; --dcc-ardoise-4: #18233a; --dcc-ardoise-5: #1f2c47;" +
@@ -2369,15 +2391,6 @@
     ".dcc-im-encart[data-transmission] select { border-color: color-mix(in srgb, var(--dcc-tr) 55%, transparent); color: color-mix(in srgb, var(--dcc-tr) 70%, var(--dcc-t1)); }",
     ".dcc-im-envoi { opacity: .6; } .dcc-im-envoi.dcc-im-parti { opacity: .85; } .dcc-im-trou em { font-style: normal; color: var(--dcc-t3); } .dcc-im-trou button:disabled { opacity: .55; cursor: default; }",
     // Objets : la comparaison dans la bulle du jeu ; sacs : chercher et montrer une famille
-    ".dcc-compare { margin: 6px 0 2px; padding: 4px 8px; border-radius: 8px; background: rgb(0 0 0 / .35); box-shadow: inset 0 0 0 1px rgb(var(--dcc-filet-rvb) / .25); text-align: left; font: 12px/1.45 'Segoe UI', Arial, sans-serif; color: var(--dcc-t1); }",
-    ".dcc-compare b { display: block; margin-bottom: 2px; color: var(--dcc-t2); font-weight: 600; } .dcc-cmp-ligne { display: flex; flex-wrap: wrap; gap: 2px 8px; } .dcc-cmp-ligne i { font-style: normal; color: var(--dcc-t2); }",
-    // v0.110.0 : le tableau valeur par valeur (nom, celui-ci, le tien, écart), chiffres alignés ; l'icône du jeu en ligne
-    ".dcc-cmp-grille { display: grid; grid-template-columns: minmax(0, auto) auto auto auto; gap: 1px 10px; align-items: center; margin: 2px 0 4px; font-variant-numeric: tabular-nums; }",
-    ".dcc-cmp-t { color: var(--dcc-t3); font-size: 11px; } .dcc-cmp-nom { display: inline-flex; align-items: center; gap: 4px; color: var(--dcc-t2); white-space: nowrap; }",
-    ".dcc-cmp-v { text-align: right; white-space: nowrap; } .dcc-cmp-tien { color: var(--dcc-t2); } .dcc-cmp-grille > :is(.dcc-cmp-plus, .dcc-cmp-moins, .dcc-cmp-egal) { white-space: nowrap; }",
-    ".dcc-compare .dcc-cmp-ic { position: static !important; display: inline-block !important; flex: none; width: 13px !important; height: 13px !important; margin: 0 !important; }",
-    ".dcc-cmp-req { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; } .dcc-cmp-req b { margin-bottom: 1px; }",
-    ".dcc-cmp-plus { color: var(--dcc-ok); } .dcc-cmp-moins { color: var(--dcc-danger); } .dcc-cmp-egal, .dcc-cmp-note { color: var(--dcc-t2); }",
     ".dcc-outils-sac { display: none; }",
     "html.dcc-maquette .dcc-outils-sac { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 6px; font: 12px 'Segoe UI', Arial, sans-serif; color: var(--dcc-t2); }",
     ".dcc-outils-sac input { flex: 1 1 100%; min-width: 0; height: var(--dcc-h-s); box-sizing: border-box; padding: 0 8px; border: 1px solid rgb(var(--dcc-filet-rvb) / .32); border-radius: 8px; background: rgb(0 0 0 / .35); color: var(--dcc-t1); font: inherit; }",
@@ -2931,16 +2944,16 @@
     "html.dcc-maquette:not(.dcc-cede-messagerie) #db_new_message .dcc-cpt-sujet { display: block; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--dcc-t3); font: 11px var(--dcc-chiffres); }",
     "#db_new_message .dcc-cpt-sujet.dcc-plein { color: var(--dcc-alerte); }",
     // Combat : la santé sous chaque avatar de la carte du combat
-    ".dcc-pion .dcc-pv { display: none; }",
-    "html.dcc-carte:not(.dcc-cede-pions) #combat_carte .dcc-pion .dcc-pv { display: block; position: absolute; left: 1px; right: 1px; bottom: -8px; height: 4px; overflow: hidden; border-radius: 999px; background: rgb(0 0 0 / .75); box-shadow: 0 0 0 1px rgb(0 0 0 / .5); }",
-    "#combat_carte .dcc-pion .dcc-pv::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: var(--dcc-pv, 100%); background: var(--dcc-ok); }",
-    "#combat_carte .dcc-pion .dcc-pv[data-niveau='basse']::before { background: rgb(var(--dcc-alerte-rvb)); } #combat_carte .dcc-pion .dcc-pv[data-niveau='critique']::before { background: var(--dcc-danger); }",
     // Les pions posés sur la carte : une ombre portée sous l'avatar (lumière en haut à gauche, REFONTE-2.md §16, point 6)
     "html.dcc-maquette .icon_perso > .dcc-pion .dcc-rang-0 { filter: drop-shadow(2px 3px 2px rgb(0 0 0 / .55)); }",
     "html.dcc-maquette:not(.dcc-cede-messagerie) :is([id^='db_message_'] .zone_reponse, #db_new_message) textarea { border-radius: 12px !important; padding: 8px 12px !important; box-sizing: border-box;",
     "  background: rgb(0 0 0 / .3) !important; border: 1px solid rgb(var(--dcc-filet-rvb) / .32) !important; color: var(--dcc-t1) !important; }",
     // La palette (Ctrl K) : son bouton à côté de la cloche ; « aller à » ne fait qu'éclairer le bouton du jeu
     "#bandeau .dcc-palette-btn { display: none; }",
+    // La porte du Jeu d'origine : le texte du bandeau du jeu, rien d'autre ; focus 2 px #7beeff comme le reste du jeu
+    "html.dcc-origine #bandeau .dcc-porte { display: inline-block; margin-left: 8px; padding: 0 6px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; opacity: .8; }",
+    "html.dcc-origine #bandeau .dcc-porte:hover { opacity: 1; text-decoration: underline; }",
+    "html.dcc-origine #bandeau .dcc-porte:focus-visible { outline: 2px solid var(--dcc-acc-vif); outline-offset: 1px; opacity: 1; }",
     "html.dcc-maquette #bandeau .dcc-palette-btn { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 0 8px; min-height: 18px; border: 1px solid rgb(var(--dcc-filet-rvb) / .32); border-radius: 999px;",
     "  background: none; color: var(--dcc-t2); font: 600 11px/18px var(--dcc-chiffres); cursor: pointer; vertical-align: middle; }",
     ".dcc-repere { outline: 2px solid var(--dcc-or) !important; outline-offset: 2px !important; box-shadow: 0 0 0 6px rgb(var(--dcc-or-rvb) / .25) !important; }",
@@ -2991,8 +3004,11 @@
     "html.dcc-maquette:not(.dcc-combat) :is(#barre_sante, #barre_forme)[data-dcc-plein] > .dcc-val { opacity: .62; }",
     // Santé basse : sous le quart, un liseré rouge sourd sur le bord de la carte, fixe (aucune pulsation) ; le mot
     // « critique » est déjà écrit à côté de la santé
-    "html.dcc-maquette.dcc-sante-basse #zone_carte::after" +  " { content: ''; position: absolute; inset: 0; z-index: 130; pointer-events: none;",
+    // (lot C, C6 : le même liseré sur la carte du combat, là où il sert le plus ; sous la croix de position du jeu ; lot H, H7 :
+    // la couche est toujours là, sa transparence passe de 0 à 1 en 600 ms ; le combat dépend de TICKET.h7Combat)
+    "html.dcc-maquette #zone_carte::after { content: ''; position: absolute; inset: 0; z-index: 130; pointer-events: none; opacity: 0;",
     "  box-shadow: inset 0 0 0 2px rgb(var(--dcc-danger-rvb) / .5), inset 0 0 28px rgb(var(--dcc-danger-rvb) / .16); }",
+    "html.dcc-maquette.dcc-sante-basse #zone_carte::after { opacity: 1; }",
     // Le carton de lieu : à l'arrivée, le nom du lieu tel que le jeu l'écrit, l'adresse dessous, un filet à la lumière du
     // lieu ; posé sur le bas de la carte, il ne prend aucun clic et s'efface seul
     ".dcc-carton-lieu { display: none; }",
@@ -3022,8 +3038,6 @@
   // lumière du lieu ne marque plus chaque panneau d'un filet : ses équerres vont au seul panneau où tu agis. Rien ne
   // clignote ni ne boucle, et rien ne déplace un bloc du jeu.
   var PANNEAUX_V3 = ["#zone_fiche", "#zone_inventaire", "#zone_travail_logement", "#zone_quete", "#zone_centre", "#zone_messagerie", "#zone_carnet", "#zone_chat_bg"];
-  var EQUERRES_V3 = ["0 0 / 14px 2px", "0 0 / 2px 14px", "100% 0 / 14px 2px", "100% 0 / 2px 14px", "0 100% / 14px 2px", "0 100% / 2px 14px", "100% 100% / 14px 2px", "100% 100% / 2px 14px"]
-    .map(function (p) { return "linear-gradient(var(--dcc-lieu-lum), var(--dcc-lieu-lum)) " + p + " no-repeat"; }).join(", ");
   var CSS_V3 = [
     // Les jetons : les voix du chat, palette « Night City » (choix du 29/10/2026) : la parole ivoire grisé, le récit cyan,
     // la voix basse gris bleuté, le cri rose ; la santé en sarcelle ; les polices (Bahnschrift étroite pour les noms, Cambria
@@ -3911,7 +3925,6 @@
     "html.dcc-maquette #combat_carte .icon_perso[data-dcc-camp='allie'] > .dcc-pion::after { left: auto; right: 0; top: 0; bottom: auto; width: 7px; height: 7px; z-index: 2; }",
     "html.dcc-maquette #combat_carte .icon_perso[data-dcc-camp='adv'] > .dcc-pion::after { left: auto; right: 0; top: 0; bottom: auto; width: 8px; height: 7px; z-index: 2; }",
     "html.dcc-maquette #combat_carte .dcc-pion .dcc-nb { right: -1px; bottom: -1px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 8px; line-height: 13px; z-index: 3; }",
-    "html.dcc-maquette.dcc-carte:not(.dcc-cede-pions) #combat_carte .dcc-pion .dcc-pv { left: 7px; right: 2px; bottom: 0; height: 3px; z-index: 1; }",
     // Le nom au-dessus de la case (dessous, il y a la santé) ; ceux qui couvriraient un voisin s'effacent (serrerEtiquettes),
     // le survol du pion rend le sien
     "html.dcc-maquette.dcc-combat #combat_carte .dcc-pion .dcc-pion-nom { display: block !important; position: absolute; left: 50%; top: auto; bottom: calc(100% + 2px); transform: translateX(-50%);",
@@ -3997,6 +4010,9 @@
     ZONE_COMBAT + " #combat_zone_affichage .masque { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; }",
     ZONE_COMBAT + " #combat_zone_affichage :is(.attente, .traitement) { position: absolute !important; left: 0 !important; right: 0; top: 38px !important; margin: 0 !important; text-align: left !important;",
     "  color: var(--dcc-t1) !important; font: 13px/1.35 'Segoe UI', Arial, sans-serif !important; font-variant: normal !important; }",
+    // La consigne (« Choisissez une action ») est déjà le titre de la zone : le texte du corps, qui la répétait, est masqué
+    // (invisible mais en place : le jeu et DC Confort le lisent encore) ; « Traitement… » reste
+    ZONE_COMBAT + " #combat_zone_affichage .attente { visibility: hidden !important; }",
     // (une action que le jeu n'a pas encore montrée garde trois points, jamais un carré plein)
     ZONE_COMBAT + " #action_prepare { --dcc-scene: " + masqueIcone("points", 22) + "; position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; pointer-events: none; }",
     ZONE_COMBAT + " #action_prepare :is(.avatar1, .avatar2) { top: 18px !important; width: 64px !important; height: 64px !important; object-fit: cover; border: 0 !important; border-radius: 8px;",
@@ -4100,6 +4116,146 @@
     ".dcc-nom-entier[hidden] { display: none; }"
   ]);
   // ---------- Styles du niveau Confort : lisibilité seulement, sans changer la disposition du jeu ----------
+
+  // ---------- Lot H (18/12/2026, grammaire du HUD) : une mécanique par pièce ----------
+  // Les feuilles de la direction retenue (prototypes-hud-2026-12-18) sont plus bas : CSS_B (Maquette, direction B) et CSS_ORIGINE
+  // (Jeu d'origine). Ici, ce qu'elles ne couvrent pas : l'écart de l'expérience et de la forme (H1), les couches de teinte
+  // de l'heure (H2), la barre d'usure du Jeu d'origine (H5), le fondu du liseré de santé (H7) et les corrections de lisibilité.
+  var CSS_HUD = [
+    "html.dcc-maquette :is(#barre_experience, #barre_forme)[data-gain]::after { content: attr(data-gain); position: absolute; right: 4px; top: -13px; z-index: 3; font: 600 12px/1 var(--dcc-chiffres); font-variant-numeric: tabular-nums; color: var(--dcc-or-texte); pointer-events: none; }",
+    "html.dcc-maquette #barre_forme[data-gain]::after { color: var(--dcc-ok); }",
+    "html:not([data-dcc-mouvement='aucun']).dcc-maquette :is(#barre_experience, #barre_forme)[data-gain]::after { animation: hud-entree var(--dcc-d-menu) var(--dcc-c-entree) both, hud-sortie var(--dcc-d-compte) var(--dcc-c-sortie) var(--dcc-d-gain) forwards; }",
+    "html.dcc-origine #txt_credits[data-gain] { position: relative; }",
+    ".dcc-teinte { position: absolute; inset: 0; pointer-events: none; opacity: 0; }",
+    "html.dcc-actif .dcc-teinte.dcc-teinte-on { opacity: 1; }",
+    "html:not([data-dcc-mouvement='aucun']) .dcc-teinte { transition: opacity var(--dcc-d-heure) linear; }",
+    ".dcc-teinte[data-dcc-heure='aube'] { background: rgb(255 170 120 / .06); }",
+    ".dcc-teinte[data-dcc-heure='jour'] { background: rgb(200 220 255 / .03); }",
+    ".dcc-teinte[data-dcc-heure='crepuscule'] { background: rgb(200 122 160 / .07); }",
+    ".dcc-teinte[data-dcc-heure='nuit'] { background: rgb(20 40 90 / .14); }",
+    // (Jeu d'origine : la même couche, à moitié, sur le fond du jeu ; son rang sous les fenêtres : À CONFIRMER EN JEU)
+    "html.dcc-origine body > .dcc-teinte { position: fixed; z-index: 0; }",
+    "html.dcc-origine .dcc-teinte.dcc-teinte-on { opacity: .5; }",
+    // H5, Jeu d'origine : la barre d'usure sous la ligne « Etat » (la Maquette la dessine dans CSS_B)
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed) .durabiliteinfo[style*='--dcc-usure']::after { content: ''; display: block; height: 3px; margin-top: 4px; --dcc-usure-c: var(--dcc-ok);",
+    "  background: linear-gradient(var(--dcc-usure-c), var(--dcc-usure-c)) 0 0 / calc(var(--dcc-usure) * 100%) 100% no-repeat, rgb(255 255 255 / .08); }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed) .durabiliteinfo.orange[style*='--dcc-usure']::after { --dcc-usure-c: var(--dcc-alerte); }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed) .durabiliteinfo.red[style*='--dcc-usure']::after { --dcc-usure-c: var(--dco-usure-rouge); }",
+    // H7 : la couche du liseré est toujours là, sa transparence passe de 0 à 1 en 600 ms (sans mouvement : d'un coup)
+    "html:not([data-dcc-mouvement='aucun']).dcc-maquette #zone_carte::after { transition: opacity var(--dcc-d-lent) linear; }",
+    // Lisibilité : plancher de 12 px (onglets du chat, pastille, « Ctrl K », News), la bande de mention d'un cri à .08
+    "html.dcc-maquette :is(#onglets_chat li, #bandeau .dcc-palette-btn, #bandeau .dcc-palette-btn *, #bandeau .news, #bandeau .news a, #bandeau li.pils_nb) { font-size: 12px !important; }",
+    "html.dcc-maquette:not(.dcc-cede-chat) #chatContent > .msg.dcc-mention.couleur_rouge { background: rgb(var(--dcc-or-rvb) / .08) !important; }",
+    // Inventaire n° 10 : les petits boutons de l'équipement et du registre ne paraissent qu'au survol ou au focus ; le « GO »
+    // du registre n'est plus une zone qui couvre la ligne de l'emploi : un bouton de 22 px dans le coin
+    "html.dcc-maquette #zone_inventaire > :is(#ciseauxInventaire, #poubelleInventaire, #statsInventaire, #stockInventaire) { opacity: 0; }",
+    "html.dcc-maquette #zone_inventaire:hover > :is(#ciseauxInventaire, #poubelleInventaire, #statsInventaire, #stockInventaire) { opacity: 1; }",
+    "html.dcc-maquette #zone_inventaire > #stockInventaire.selected { opacity: 1; }",
+    "html.dcc-maquette #zone_travail_logement .grid_head_travail_logement > .btn:not(.go) { opacity: 0; }",
+    "html.dcc-maquette #zone_travail_logement > :is(#zone_travail, #zone_logement):hover .grid_head_travail_logement > .btn:not(.go) { opacity: 1; }",
+    "html.dcc-maquette #zone_travail_logement .grid_head_travail_logement > .btn.go { inset: auto -6px -3px auto !important; z-index: 1; width: 22px !important; height: 22px !important; border: 1px solid rgb(var(--dcc-filet-rvb) / .3) !important; border-radius: 4px !important; }",
+    "html.dcc-maquette #zone_travail_logement .grid_head_travail_logement > .btn.go::before { content: '›'; position: absolute; inset: 0; display: grid; place-items: center; font: 600 14px/1 var(--dcc-chiffres); color: var(--dcc-t2); }"
+  ];
+  var CSS_B = [
+    "html.dcc-maquette :is(#zone_fiche, #zone_travail_logement, #zone_centre, #zone_chat_bg)::after, html.dcc-maquette #equipement_inventaire::before, html.dcc-maquette #zone_travail_logement > :is(#zone_travail, #zone_logement)::before, html.dcc-maquette #zone_quete::after, html.dcc-maquette:not(.dcc-cede-date) #bandeau li.dcc-pti b::before { color: var(--dcc-ardoise-10) !important; }",
+    "html.dcc-maquette #bandeau .news, html.dcc-maquette #bandeau .news a, html.dcc-maquette #bandeau li.parametres { color: var(--dcc-ardoise-10) !important; opacity: 1 !important; }",
+    "html.dcc-maquette #zone_fiche #statistiques small { color: var(--dcc-ardoise-10) !important; }",
+    "html.dcc-maquette #zone_quete .quete_check { color: var(--dcc-ardoise-10) !important; }",
+    "html.dcc-maquette #zone_classement { color: var(--dcc-ardoise-10) !important; }",
+    "html.dcc-maquette #zone_fiche #action_actuelle > .fakeToolTip .content.precision, html.dcc-maquette #zone_travail_logement #zone_logement > #liste_habitations { color: var(--dcc-ardoise-11) !important; }",
+    "html.dcc-maquette:not(.dcc-cede-chat) #chatContent > .msg.couleur_rouge { color: var(--dcc-voix-cri) !important; }",
+    "html.dcc-maquette #bandeau :is(li.dcc-pti .dcc-pti-reel, li.dcc-cr, li.pils_nb, li.pils_nb > span) { font-size: 12px !important; }",
+    "html.dcc-maquette :is(#zone_informations_lieu, #informations_lieu) .description { font-size: 12px !important; }",
+    "html.dcc-maquette #zone_evilBox > .evilBox { position: relative; cursor: pointer; }",
+    "html.dcc-maquette #zone_evilBox > .evilBox .action { display: none !important; }",
+    "html.dcc-maquette #zone_evilBox > .evilBox .content { font: 12px/1.4 'Segoe UI', Arial, sans-serif !important; text-align: left !important; }",
+    "html.dcc-maquette #zone_evilBox > .evilBox .titre .dcc-quand { font: 400 12px 'Segoe UI', Arial, sans-serif !important; color: var(--dcc-ardoise-10) !important; }",
+    "html.dcc-maquette #zone_evilBox > .evilBox::after { content: '✕'; position: absolute; top: 9px; right: 10px; font: 12px/1 'Segoe UI', Arial, sans-serif; color: var(--dcc-ardoise-10); opacity: 0; pointer-events: none; }",
+    "html.dcc-maquette #zone_evilBox > .evilBox:hover::after { opacity: 1; }",
+    "html.dcc-maquette #zone_evilBox > .dcc-notifs-plus { width: 252px !important; }",
+    "html.dcc-maquette #chatForm .text_valider { background: transparent !important; border: 1px solid rgb(var(--dcc-acc-rvb) / .6) !important; color: var(--dcc-acc) !important; }",
+    "html.dcc-maquette #chatForm .text_valider:hover { background: rgb(var(--dcc-acc-rvb) / .14) !important; color: var(--dcc-acc-vif) !important; }",
+    "html.dcc-maquette #chatForm .text_chat:not(:placeholder-shown) ~ .text_valider { background: var(--dcc-acc) !important; border-color: var(--dcc-acc) !important; color: var(--dcc-encre) !important; }",
+    "html.dcc-maquette :is(#zone_fiche, #zone_inventaire, #zone_centre, #zone_messagerie, #zone_carnet, #zone_chat_bg, #zone_travail_logement) { --dcc-pan-trait: rgb(var(--dcc-filet-rvb) / .30); background: linear-gradient(var(--dcc-pan-trait), var(--dcc-pan-trait)) 0 0 / calc(100% - var(--dcc-coupe)) 1px no-repeat, linear-gradient(rgb(255 255 255 / .05), rgb(255 255 255 / .05)) 1px 1px / calc(100% - var(--dcc-coupe) - 2px) 1px no-repeat, linear-gradient(var(--dcc-pan-trait), var(--dcc-pan-trait)) 0 0 / 1px 100% no-repeat, linear-gradient(var(--dcc-pan-trait), var(--dcc-pan-trait)) 0 100% / 100% 1px no-repeat, linear-gradient(var(--dcc-pan-trait), var(--dcc-pan-trait)) 100% var(--dcc-coupe) / 1px calc(100% - var(--dcc-coupe)) no-repeat, linear-gradient(to bottom left, transparent calc(50% - .5px), var(--dcc-pan-trait) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)) 100% 0 / var(--dcc-coupe) var(--dcc-coupe) no-repeat, linear-gradient(225deg, transparent calc(var(--dcc-coupe) * .7071), var(--dcc-pan-verre) calc(var(--dcc-coupe) * .7071)) 0 0 / 100% 100% no-repeat !important; background-origin: border-box !important; }",
+    "html.dcc-maquette #zone_travail_logement { background-size: calc(100% - var(--dcc-coupe)) 1px, calc(100% - var(--dcc-coupe) - 2px) 1px, 1px 100%, 0 0, 1px calc(100% - var(--dcc-coupe)), var(--dcc-coupe) var(--dcc-coupe), 100% 100% !important; }",
+    "html.dcc-maquette #zone_quete { background: linear-gradient(rgb(var(--dcc-filet-rvb) / .30), rgb(var(--dcc-filet-rvb) / .30)) 0 0 / 1px 100% no-repeat, linear-gradient(rgb(var(--dcc-filet-rvb) / .30), rgb(var(--dcc-filet-rvb) / .30)) 0 100% / 100% 1px no-repeat, linear-gradient(rgb(var(--dcc-filet-rvb) / .30), rgb(var(--dcc-filet-rvb) / .30)) 100% 0 / 1px 100% no-repeat, linear-gradient(rgb(11 17 32 / .88), rgb(11 17 32 / .88)) !important; }",
+    "html.dcc-maquette #bandeau { background: linear-gradient(90deg, var(--dcc-lieu-lum), transparent 55%) 0 0 / 100% 2px no-repeat, var(--dcc-ardoise-1) !important; box-shadow: inset 0 -1px 0 rgb(var(--dcc-filet-rvb) / .30) !important; }",
+    "html.dcc-maquette #bandeau :is(li.dcc-pti b, li.dcc-cr, li.pils_nb > span) { color: var(--dcc-or-texte) !important; font-variant-numeric: tabular-nums; }",
+    "html.dcc-maquette #bandeau li.pils_nb { color: var(--dcc-ardoise-10) !important; font-weight: 400 !important; }",
+    "html.dcc-maquette #zone_inventaire .case_objet.linkBox { border-color: rgb(var(--dcc-filet-rvb) / .30) !important; }",
+    "html.dcc-maquette #zone_inventaire .case_objet.linkBox:hover { border-color: var(--dcc-filet-actif) !important; box-shadow: var(--dcc-lueur) !important; background-image: linear-gradient(var(--dcc-acc), var(--dcc-acc)), linear-gradient(var(--dcc-acc), var(--dcc-acc)), linear-gradient(var(--dcc-acc), var(--dcc-acc)), linear-gradient(var(--dcc-acc), var(--dcc-acc)), linear-gradient(var(--dcc-acc), var(--dcc-acc)), linear-gradient(var(--dcc-acc), var(--dcc-acc)), linear-gradient(var(--dcc-acc), var(--dcc-acc)), linear-gradient(var(--dcc-acc), var(--dcc-acc)) !important; background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100% !important; background-size: 10px 1.5px, 1.5px 10px, 10px 1.5px, 1.5px 10px, 10px 1.5px, 1.5px 10px, 10px 1.5px, 1.5px 10px !important; background-repeat: no-repeat !important; }",
+    "html.dcc-maquette #zone_carte > .dcc-equerres { background: linear-gradient(var(--dcc-lieu-lum), var(--dcc-lieu-lum)) 0 0 / var(--dcc-equerre) var(--dcc-equerre-e) no-repeat, linear-gradient(var(--dcc-lieu-lum), var(--dcc-lieu-lum)) 0 0 / var(--dcc-equerre-e) var(--dcc-equerre) no-repeat, linear-gradient(var(--dcc-lieu-lum), var(--dcc-lieu-lum)) 100% 0 / var(--dcc-equerre) var(--dcc-equerre-e) no-repeat, linear-gradient(var(--dcc-lieu-lum), var(--dcc-lieu-lum)) 100% 0 / var(--dcc-equerre-e) var(--dcc-equerre) no-repeat, linear-gradient(var(--dcc-lieu-lum), var(--dcc-lieu-lum)) 0 100% / var(--dcc-equerre) var(--dcc-equerre-e) no-repeat, linear-gradient(var(--dcc-lieu-lum), var(--dcc-lieu-lum)) 0 100% / var(--dcc-equerre-e) var(--dcc-equerre) no-repeat, linear-gradient(var(--dcc-lieu-lum), var(--dcc-lieu-lum)) 100% 100% / var(--dcc-equerre) var(--dcc-equerre-e) no-repeat, linear-gradient(var(--dcc-lieu-lum), var(--dcc-lieu-lum)) 100% 100% / var(--dcc-equerre-e) var(--dcc-equerre) no-repeat; }",
+    "html.dcc-maquette #lieu_actuel .titre2 { text-shadow: var(--dcc-lueur-texte); }",
+    "html.dcc-maquette #zone_actions > div.active { border-color: var(--dcc-filet-actif) !important; box-shadow: inset 0 1px 0 rgb(255 255 255 / .06), inset 0 -2px 0 var(--dcc-acc), var(--dcc-lueur) !important; }",
+    "html.dcc-maquette #onglets_chat li.selected:not(.dcc-hist) { box-shadow: 0 7px 8px -7px rgb(var(--dcc-acc-rvb) / .8) !important; }",
+    "html.dcc-maquette #zone_evilBox > .evilBox { clip-path: polygon(0 0, calc(100% - var(--dcc-coupe-s)) 0, 100% var(--dcc-coupe-s), 100% 100%, 0 100%) !important; }",
+    "html.dcc-maquette #zone_messagerie #liste_messages { border-color: transparent !important; border-radius: 0 !important; --dcc-pan-trait: rgb(var(--dcc-filet-rvb) / .34); background: linear-gradient(var(--dcc-pan-trait), var(--dcc-pan-trait)) 0 0 / calc(100% - var(--dcc-coupe)) 1px no-repeat, linear-gradient(var(--dcc-pan-trait), var(--dcc-pan-trait)) 0 0 / 1px 100% no-repeat, linear-gradient(var(--dcc-pan-trait), var(--dcc-pan-trait)) 0 100% / 100% 1px no-repeat, linear-gradient(var(--dcc-pan-trait), var(--dcc-pan-trait)) 100% var(--dcc-coupe) / 1px calc(100% - var(--dcc-coupe)) no-repeat, linear-gradient(to bottom left, transparent calc(50% - .5px), var(--dcc-pan-trait) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)) 100% 0 / var(--dcc-coupe) var(--dcc-coupe) no-repeat, linear-gradient(225deg, transparent calc(var(--dcc-coupe) * .7071), rgb(11 17 32 / .98) calc(var(--dcc-coupe) * .7071)) !important; background-origin: border-box !important; }",
+    "@keyframes hud-entree { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }",
+    "@keyframes hud-sortie { to { opacity: 0; } }",
+    "@keyframes hud-fondu { from { opacity: 0; } to { opacity: 1; } }",
+    "@keyframes hud-balayage { from { transform: scaleX(0); } to { transform: scaleX(1); } }",
+    "html.dcc-maquette #bandeau li.dcc-cr[data-gain]::after { content: attr(data-gain); margin-left: 6px; font: 600 12px/1 var(--dcc-chiffres); color: var(--dcc-or-texte); font-variant-numeric: tabular-nums; }",
+    "html.dcc-anime.dcc-maquette #bandeau li.dcc-cr[data-gain]::after { display: inline-block; animation: hud-entree var(--dcc-d-menu) var(--dcc-c-entree) both, hud-sortie var(--dcc-d-compte) var(--dcc-c-sortie) var(--dcc-d-gain) forwards; }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) { --hud-fam: var(--dcc-calme-rvb); min-width: 230px; border: 0 !important; color: var(--dcc-ardoise-11); background: linear-gradient(to bottom left, transparent calc(50% - .5px), rgb(var(--dcc-filet-rvb) / .30) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)) 100% 0 / var(--dcc-coupe-s) var(--dcc-coupe-s) no-repeat, linear-gradient(225deg, transparent calc(var(--dcc-coupe-s) * .7071), var(--dcc-bulle-fond) calc(var(--dcc-coupe-s) * .7071)) !important; box-shadow: inset 3px 0 0 rgb(var(--hud-fam)), 0 10px 24px rgb(0 0 0 / .6) !important; }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed)[data-famille='arme'] { --hud-fam: var(--dcc-danger-rvb); }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed)[data-famille='protection'] { --hud-fam: var(--dcc-act-travail-rvb); }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed)[data-famille='soin'] { --hud-fam: var(--dcc-act-soin-rvb); }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed)[data-famille='appareil'] { --hud-fam: var(--dcc-reseau-rvb); }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed)[data-famille='materiel'] { --hud-fam: var(--dcc-act-repare-rvb); }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed)[data-famille='premium'] { --hud-fam: var(--dcc-or-rvb); }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) :is(.fond1, .fond2, .fond3, .fond4) { display: none !important; }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) .interieur { padding: 0 12px 10px 15px !important; }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) :is(.titreinfo, .typeinfo) { margin: 0 -12px 0 -15px !important; padding: 0 12px 0 15px; background: rgb(var(--hud-fam) / .22); }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) .titreinfo { padding-top: 8px; font: small-caps 600 15px/1.25 'Segoe UI', Arial, sans-serif !important; color: var(--dcc-ardoise-12) !important; }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) .typeinfo { width: auto !important; height: auto !important; margin-bottom: 8px !important; padding-bottom: 8px; font: 600 13px/1.2 var(--dcc-chiffres) !important; letter-spacing: var(--dcc-espace-etiquette); text-transform: uppercase; color: var(--dcc-ardoise-10) !important; }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) .bonusinfo { width: auto !important; font: 13px/1.5 'Segoe UI', Arial, sans-serif !important; font-variant-numeric: tabular-nums !important; color: var(--dcc-ardoise-11); }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) .durabiliteinfo { --hud-usure: var(--dcc-ok-rvb); width: auto !important; height: auto !important; padding-bottom: 8px; font: 13px/1.3 var(--dcc-chiffres) !important; font-variant-numeric: tabular-nums; color: var(--dcc-ardoise-10) !important; background: linear-gradient(rgb(var(--hud-usure)), rgb(var(--hud-usure))) 0 100% / calc(var(--dcc-usure, 1) * 100%) 3px no-repeat, linear-gradient(rgb(255 255 255 / .08), rgb(255 255 255 / .08)) 0 100% / 100% 3px no-repeat; }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) .durabiliteinfo.orange { --hud-usure: var(--dcc-alerte-rvb); }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) .durabiliteinfo.red { --hud-usure: var(--dcc-danger-rvb); }",
+    "html.dcc-maquette :is(#infoBox, .infoBoxFixed) .description { font: 13px/1.4 'Segoe UI', Arial, sans-serif !important; color: var(--dcc-ardoise-10) !important; }",
+    "html.dcc-maquette .infoBoxFixed .close { top: 4px !important; right: 4px !important; width: 18px !important; height: 18px !important; background: none !important; }",
+    "html.dcc-maquette.dcc-combat #zone_centre::after { color: var(--dcc-danger-doux) !important; font-size: 13px !important; text-shadow: var(--dcc-lueur-danger); }",
+    "html.dcc-maquette.dcc-combat #zone_centre::before { left: 0 !important; width: calc(100% - var(--dcc-coupe)) !important; background: var(--dcc-combat-filet) !important; opacity: 1 !important; transform-origin: 0 50%; }",
+    "html:not([data-dcc-mouvement='aucun']).dcc-maquette.dcc-combat #zone_centre::before { animation: hud-balayage var(--dcc-d-balayage) var(--dcc-c-entree) both; }",
+    "html.dcc-maquette.dcc-combat #main_fight #combat_zone_carte::after { content: ''; position: absolute; inset: 0; z-index: 130; pointer-events: none; background: linear-gradient(var(--dcc-combat-filet), var(--dcc-combat-filet)) 0 0 / var(--dcc-equerre) var(--dcc-equerre-e) no-repeat, linear-gradient(var(--dcc-combat-filet), var(--dcc-combat-filet)) 0 0 / var(--dcc-equerre-e) var(--dcc-equerre) no-repeat, linear-gradient(var(--dcc-combat-filet), var(--dcc-combat-filet)) 100% 0 / var(--dcc-equerre) var(--dcc-equerre-e) no-repeat, linear-gradient(var(--dcc-combat-filet), var(--dcc-combat-filet)) 100% 0 / var(--dcc-equerre-e) var(--dcc-equerre) no-repeat, linear-gradient(var(--dcc-combat-filet), var(--dcc-combat-filet)) 0 100% / var(--dcc-equerre) var(--dcc-equerre-e) no-repeat, linear-gradient(var(--dcc-combat-filet), var(--dcc-combat-filet)) 0 100% / var(--dcc-equerre-e) var(--dcc-equerre) no-repeat, linear-gradient(var(--dcc-combat-filet), var(--dcc-combat-filet)) 100% 100% / var(--dcc-equerre) var(--dcc-equerre-e) no-repeat, linear-gradient(var(--dcc-combat-filet), var(--dcc-combat-filet)) 100% 100% / var(--dcc-equerre-e) var(--dcc-equerre) no-repeat; }",
+    "html.dcc-maquette.dcc-sante-basse #zone_carte::after { box-shadow: var(--dcc-bord-danger) !important; }",
+  ];
+  var CSS_ORIGINE = [
+    "html.dcc-origine #bandeau .news { color: var(--dco-calme) !important; }",
+    "html.dcc-origine #zone_quete .quete_check { color: var(--dco-calme) !important; }",
+    "html.dcc-origine :is(#zone_carnet, #zone_messagerie) .btnTxt { color: var(--dco-bouton-texte) !important; }",
+    "html.dcc-origine #zone_evilBox > .evilBox { position: relative; cursor: pointer; }",
+    "html.dcc-origine #zone_evilBox > .evilBox .action { display: none !important; }",
+    "html.dcc-origine #zone_evilBox > .evilBox .content { font-size: 12px !important; line-height: 1.35 !important; text-align: left !important; padding-bottom: 6px; }",
+    "html.dcc-origine #zone_evilBox > .evilBox::after { content: '✕'; position: absolute; top: 8px; right: 9px; font: 12px/1 Arial, sans-serif; color: var(--dco-calme); opacity: 0; pointer-events: none; }",
+    "html.dcc-origine #zone_evilBox > .evilBox:hover::after { opacity: 1; }",
+    "html.dcc-origine #lieu_actuel .titre2 { font-size: 12px !important; }",
+    "html.dcc-origine #zone_inventaire .case_objet { box-shadow: 0 0 2px var(--dco-blanc), var(--dco-lueur) !important; }",
+    "html.dcc-origine #zone_inventaire .case_objet.linkBox:hover { box-shadow: 0 0 0 1px var(--dco-holo), var(--dco-lueur) !important; }",
+    "html.dcc-origine #onglets_chat li:not(.selected) { background: rgb(0 47 70 / .9) !important; color: var(--dco-holo) !important; }",
+    "html.dcc-origine #onglets_chat li.selected { box-shadow: inset 0 -2px 0 var(--dco-holo), 0 0 8px var(--dco-holo-halo) !important; }",
+    "html.dcc-origine :is(#txt_credits, #statistiques, .durabiliteinfo, #bandeau) { font-variant-numeric: tabular-nums; }",
+    "html.dcc-origine #zone_informations_lieu { border-color: var(--dco-filet-sourd) !important; box-shadow: inset 2px 0 0 var(--dco-holo) !important; }",
+    "html.dcc-origine #txt_credits[data-gain]::after { content: attr(data-gain); position: absolute; left: 100%; top: 50%; margin: -6px 0 0 6px; font: 700 12px/1 Arial, sans-serif; color: var(--dco-valeur); }",
+    "html.dcc-anime.dcc-origine #txt_credits[data-gain]::after { display: inline-block; animation: hud-entree var(--dcc-d-menu) ease-out both, hud-sortie var(--dcc-d-compte) ease-in var(--dcc-d-gain) forwards; }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed) { --hud-fam: var(--dcc-calme-rvb); }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed)[data-famille='arme'] { --hud-fam: var(--dcc-danger-rvb); }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed)[data-famille='protection'] { --hud-fam: var(--dcc-act-travail-rvb); }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed)[data-famille='soin'] { --hud-fam: var(--dcc-act-soin-rvb); }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed)[data-famille='appareil'] { --hud-fam: var(--dcc-reseau-rvb); }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed)[data-famille='materiel'] { --hud-fam: var(--dcc-act-repare-rvb); }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed) :is(.titreinfo, .typeinfo) { margin: 0 -10px !important; padding: 0 10px; background: rgb(var(--hud-fam) / .14); }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed) .titreinfo { padding-top: 4px; }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed) .typeinfo { height: auto !important; padding-bottom: 4px; margin-bottom: 6px !important; color: var(--dco-gris-clair) !important; }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed) .bonusinfo { color: var(--dco-bonus) !important; font-variant-numeric: tabular-nums; }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed) .durabiliteinfo:not(.red):not(.orange) { color: var(--dco-gris-clair) !important; }",
+    "html.dcc-origine :is(#infoBox, .infoBoxFixed) .durabiliteinfo.red { color: var(--dco-usure-rouge) !important; }",
+    "html.dcc-origine.dcc-combat #combat_zone_carte::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 130; background: var(--dcc-combat-filet); transform-origin: 0 50%; pointer-events: none; }",
+    "html:not([data-dcc-mouvement='aucun']).dcc-origine.dcc-combat #combat_zone_carte::after { animation: hud-balayage var(--dcc-d-balayage) ease-out both; }",
+    "html.dcc-origine.dcc-sante-basse #zone_carte::before { content: ''; position: absolute; inset: 0; z-index: 130; pointer-events: none; box-shadow: var(--dco-bord-danger); }",
+    "html:not([data-dcc-mouvement='aucun']).dcc-origine.dcc-sante-basse #zone_carte::before { animation: hud-fondu var(--dcc-d-lent) ease-out both; }",
+  ];
+
   var CSS = [
     // Jetons de la maquette (PROPOSITIONS.md §3.3) : accent, or, alerte, danger, réussite, trois niveaux de texte, chiffres
     "html.dcc-actif { " + JETONS_ETAT + " }",
@@ -4206,7 +4362,7 @@
     // (au-dessus du panneau de lieu), à l'écart des pions ; en combat, elles gardent leur place sous les commandes. Le type en
     // tête et en couleur, avec un trait du même ton ; le regroupement « x2 » du jeu en pastille. Les fenêtres : ombre portée,
     // titre en minuscules, réduire et fermer de 28 px (toujours les boutons du jeu)
-    "html.dcc-maquette:not(.dcc-combat):not(.dcc-cede-notifs) #zone_evilBox { position: fixed !important; left: auto !important; top: auto !important; transform: none !important;",
+    "html.dcc-maquette:not(.dcc-cede-notifs) #zone_evilBox { position: fixed !important; left: auto !important; top: auto !important; transform: none !important;",
     "  right: var(--dcc-notif-x, 16px) !important; bottom: var(--dcc-notif-y, 16px) !important; width: min(300px, 40vw); max-height: 60vh; overflow: auto; scrollbar-width: thin; }",
     "html.dcc-maquette #zone_evilBox > .evilBox[class*='alerte'] { --dcc-nt: var(--dcc-alerte); }",
     "html.dcc-maquette #zone_evilBox > .evilBox[class*='objet-vendu'] { --dcc-nt: var(--dcc-ok); }",
@@ -4252,13 +4408,15 @@
     "html.dcc-maquette.dcc-chat-aide:not(.dcc-cede-chat) #chatForm .dcc-apercu.dcc-on::before { content: 'Partira ainsi : '; color: var(--dcc-t3); }",
     // Lot L2 : ta réplique partie, au même endroit que l'aperçu, en attendant que le jeu la montre dans le chat
     "#chatForm .dcc-partie { display: none; }",
-    "html.dcc-maquette.dcc-chat-aide:not(.dcc-cede-chat) #chatForm .dcc-partie.dcc-on { display: flex; align-items: center; gap: 8px; position: absolute; left: 0; right: 0; bottom: 100%; margin: 0 0 4px; padding: 4px 8px; box-sizing: border-box; font: 12px/1.4 var(--dcc-texte, 'Segoe UI', sans-serif); color: var(--dcc-t2); background: var(--dcc-menu); border: 1px solid rgb(var(--dcc-filet-rvb) / .3); border-radius: 4px; z-index: 2; }",
-    "html.dcc-maquette.dcc-chat-aide:not(.dcc-cede-chat) #chatForm .dcc-apercu.dcc-on ~ .dcc-partie { display: none; }",
-    "#chatForm .dcc-partie-etat { flex: none; color: var(--dcc-t3); }",
-    "#chatForm .dcc-partie-texte { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-style: italic; }",
+    ":is(html.dcc-maquette.dcc-chat-aide:not(.dcc-cede-chat), html.dcc-origine:not(.dcc-cede-chat)) #chatForm .dcc-partie.dcc-on { display: flex; align-items: center; gap: 8px; position: absolute; left: 0; right: 0; bottom: 100%; margin: 0 0 4px; padding: 4px 8px; box-sizing: border-box; font: 12px/1.4 var(--dcc-texte, 'Segoe UI', sans-serif); color: var(--dcc-t2); background: var(--dcc-menu); border: 1px solid rgb(var(--dcc-filet-rvb) / .3); border-radius: 4px; z-index: 2; }",
+    ":is(html.dcc-maquette.dcc-chat-aide:not(.dcc-cede-chat), html.dcc-origine:not(.dcc-cede-chat)) #chatForm .dcc-apercu.dcc-on ~ .dcc-partie { display: none; }",
+    // La feuille du jeu pose width:10% et text-align:center sur tous les button et span du formulaire (#chatForm button,
+    // #chatForm span) : largeur, alignement et casse sont rétablis ici (0.150.0)
+    "#chatForm .dcc-partie-etat { flex: none; width: auto; text-align: left; text-transform: none; white-space: nowrap; color: var(--dcc-t3); }",
+    "#chatForm .dcc-partie-texte { flex: 1; width: auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; text-transform: none; font-style: italic; }",
     "#chatForm .dcc-partie.dcc-retard { border-color: var(--dcc-or-texte); }",
     "#chatForm .dcc-partie.dcc-retard .dcc-partie-etat { color: var(--dcc-or-texte); }",
-    "#chatForm .dcc-partie button { flex: none; min-height: 24px; }",
+    "#chatForm .dcc-partie button { flex: none; width: auto; min-width: 0; max-width: 60%; min-height: 24px; padding: 2px 10px; white-space: nowrap; }",
     // Annonce pour les lecteurs d'écran : présente, mais hors de l'écran
     "#chatForm .dcc-annonce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }",
     // Les initiales (et le « ? » d'un inconnu) sont dans un attribut : copier une ligne ne les emporte pas
@@ -4271,11 +4429,11 @@
     "#chatContent mark.dcc-nom { background: none; color: inherit; padding: 0; }",
     "html.dcc-chat-aide #chatContent .dcc-sep { display: flex; align-items: center; gap: 8px; margin: 4px 0; color: var(--dcc-acc); }",
     "html.dcc-chat-aide #chatContent .dcc-sep::before, html.dcc-chat-aide #chatContent .dcc-sep::after { content: ''; flex: 1; height: 1px; background: rgb(var(--dcc-acc-rvb) / .45); }",
-    "html.dcc-chat-aide #chatForm .dcc-cpt.dcc-on { display: inline-block; margin: 0 6px; font: 11px Arial, sans-serif; color: var(--dcc-t3); font-variant-numeric: tabular-nums; }",
-    "html.dcc-chat-aide #chatForm .dcc-cpt.dcc-attention { color: var(--dcc-or-texte); }",
-    "html.dcc-chat-aide #chatForm .dcc-cpt.dcc-alerte { color: var(--dcc-alerte); }",
-    "html.dcc-chat-aide #chatForm .dcc-cpt.dcc-plein { color: var(--dcc-danger); font-weight: 600; }",
-    "html.dcc-chat-aide #chatForm .dcc-cpt.dcc-refus { color: var(--dcc-encre); background: var(--dcc-danger); border-radius: 4px; padding: 0 4px; }",
+    ":is(html.dcc-chat-aide, html.dcc-origine) #chatForm .dcc-cpt.dcc-on { display: inline-block; margin: 0 6px; font: 11px Arial, sans-serif; color: var(--dcc-t3); font-variant-numeric: tabular-nums; }",
+    ":is(html.dcc-chat-aide, html.dcc-origine) #chatForm .dcc-cpt.dcc-attention { color: var(--dcc-or-texte); }",
+    ":is(html.dcc-chat-aide, html.dcc-origine) #chatForm .dcc-cpt.dcc-alerte { color: var(--dcc-alerte); }",
+    ":is(html.dcc-chat-aide, html.dcc-origine) #chatForm .dcc-cpt.dcc-plein { color: var(--dcc-danger); font-weight: 600; }",
+    ":is(html.dcc-chat-aide, html.dcc-origine) #chatForm .dcc-cpt.dcc-refus { color: var(--dcc-encre); background: var(--dcc-danger); border-radius: 4px; padding: 0 4px; }",
     "#zone_chat .dcc-bas { display: none; }",
     // Modèles : le menu au-dessus du champ du chat
     "ul.dcc-modeles { position: fixed; z-index: calc(var(--dcc-z-palette) + 300); margin: 0; padding: 4px; list-style: none; background: var(--dcc-carte); border: 1px solid var(--dcc-ardoise-7); border-radius: 8px;",
@@ -4573,7 +4731,7 @@
     // Icônes dans les boutons : le trait prend la couleur du texte
     "svg.dcc-ico { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }",
     "#bandeau .dcc-cloche svg.dcc-ico { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; stroke-width: 2.5; }"
-  ]).concat(CSS_PUPITRE).concat(CSS_PASSE).concat([kitCss("page")]).concat(CSS_KIT_COMPOSANTS).concat(CSS_V3).concat(CSS_CARTE).concat(CSS_COURRIER).concat(CSS_SKWIK).join("\n");
+  ]).concat(CSS_PUPITRE).concat(CSS_PASSE).concat([kitCss("page")]).concat(CSS_KIT_COMPOSANTS).concat(CSS_V3).concat(CSS_CARTE).concat(CSS_COURRIER).concat(CSS_SKWIK).concat(CSS_HUD).concat(CSS_B).concat(CSS_ORIGINE).join("\n");
   var feuille = document.createElement("style");
   feuille.id = "dcc-styles";
   feuille.textContent = CSS;
@@ -4606,6 +4764,8 @@
     // et le dit. Les classes dcc-confort, dcc-refonte, dcc-pupitre et dcc-maquette sont posées ou retirées ensemble.
     var maq = maquetteVoulue();
     racine.classList.toggle("dcc-confort", maq);
+    // Jeu d'origine choisi : l'écran du jeu tel quel, avec seulement la palette, le compteur du chat et ta réplique affichée
+    racine.classList.toggle("dcc-origine", on && reglages.niveau === "origine");
     racine.classList.toggle("dcc-texte-grand", reglages.texteChat === "grand");
     racine.classList.toggle("dcc-carte", maq && reglages.carte);
     racine.classList.toggle("dcc-ranger-notifs", reglages.rangerNotifs);
@@ -4622,6 +4782,9 @@
     majRefonte();
     majDatePTI();
     majAidesEnvoiIm();
+    etape("palette", majBoutonPalette);
+    etape("heure", majHeure);
+    etape("santé", majSanteOrigine);
     dessinerPanneau();
   }
   // Les fenêtres isolées bougent sauf sous « Aucun » et « Réduire les animations » ; le combat ne les arrête pas (comme avant)
@@ -4965,7 +5128,8 @@
     var annoncer = function (p, texte) { if (p !== palier) { palier = p; annonce.textContent = texte; } };
     var maj = function () {
       // Hors Maquette, le compteur se tait et ne dit rien (lot 101 bis, M16)
-      if (!racine.classList.contains("dcc-confort")) { if (cpt.textContent) cpt.textContent = ""; cpt.className = "dcc-cpt"; annoncer("", ""); majApercu(false, ""); return; }
+      // (0.150.0 : le Jeu d'origine garde le compteur, sans les raccourcis ni l'aperçu)
+      if (!racine.classList.contains("dcc-confort") && !racine.classList.contains("dcc-origine")) { if (cpt.textContent) cpt.textContent = ""; cpt.className = "dcc-cpt"; annoncer("", ""); majApercu(false, ""); return; }
       majApercu(raccourcisActifs(), champ.value);
       var m = mesureChat(raccourcisActifs() ? raccourcis(champ.value) : champ.value), max = m.max, lg = m.lg;
       // Paliers à 135 et 170 sur 199, à proportion pour une autre limite
@@ -5094,7 +5258,7 @@
   document.addEventListener("submit", function (e) {
     var form = e.target, avant = avantChat;
     avantChat = "";
-    if (!form || form.id !== "chatForm" || !raccourcisActifs() || !pupitre() || !moi()) return;
+    if (!form || form.id !== "chatForm" || !((raccourcisActifs() && pupitre()) || racine.classList.contains("dcc-origine")) || !moi()) return;
     var champ = form.querySelector(".text_chat");
     if (!champ || !champ.value.trim()) return;
     var envoye = champ.value, a = { t: Date.now(), avant: avant || envoye, vu: texteSansBalises(envoye) };
@@ -5121,7 +5285,7 @@
     { alias: "com", nom: "Com'", couleur: "7EC8E3", action: true, gras: false, role: "un message qui arrive sur un com'", exemple: "Rendez-vous dans dix minutes." },
     { alias: "bruit", nom: "Bruit", couleur: "FF8A65", action: true, gras: true, role: "un son fort et soudain", exemple: "BOUM !" },
     { alias: "aitl", nom: "AITL", couleur: "FFD166", action: true, gras: false, role: "une annonce entendue sur l'AITL", exemple: "Avis à la population du secteur." }
-  ];
+  ].filter(function (p) { return TICKET.comAitl || (p.alias !== "com" && p.alias !== "aitl"); }); // ticket, point 3
   // Les trois commandes que la v0.6.0 proposait d'office (celles de Chat Enhancer) ne sont pas reprises si elles n'ont pas été changées
   var ANCIEN_DEFAUT = "/env Environment #00FF00 action\n/sis Ta soeur #00FFFF gras\n/creepy Le Monstre #FF6464 action";
   var narrationStock = magasin("narration");
@@ -5180,7 +5344,7 @@
     });
     return { liste: liste, erreurs: erreurs };
   }
-  var modeles = lireModeles(modelesTexte).liste;
+  var modeles = TICKET.modeles ? lireModeles(modelesTexte).liste : [];
   // Le texte d'un modèle, variables remplies ; la position du curseur à la place de {curseur} (sinon à la fin)
   function remplirModele(m, destinataire) {
     var d = new Date(), deux = function (n) { return (n < 10 ? "0" : "") + n; };
@@ -5193,6 +5357,7 @@
   // Le menu du chat : « / » puis le début d'un alias ; flèches, Entrée ou Tab pour choisir, Échap pour fermer
   var menuModeles = null, choixModele = 0;
   function brancherModelesChat() {
+    if (!TICKET.modeles) return;
     var champ = document.querySelector("#chatForm .text_chat");
     if (!champ || champ.hasAttribute("data-dcc-modeles")) return;
     champ.setAttribute("data-dcc-modeles", "1");
@@ -5599,26 +5764,7 @@
       // Connecté ou non, dit sur chaque pion du combat (un point plein ou un rond vide)
       var ligne = camp ? (enLignePion(pion) ? "1" : "0") : "";
       if ((pion.getAttribute("data-dcc-ligne") || "") !== ligne) { if (ligne) pion.setAttribute("data-dcc-ligne", ligne); else pion.removeAttribute("data-dcc-ligne"); }
-      // La santé de chacun, lue dans la fenêtre du combat (la largeur de sa barre) : un fil sous son avatar
-      var cadre = pion.querySelector(":scope > .dcc-pion"), pv = camp ? pvCombattant(ids) : null, jauge = cadre && cadre.querySelector(":scope > .dcc-pv");
-      if (cadre && pv !== null) {
-        if (!jauge) { jauge = el("span", "dcc-pv"); cadre.appendChild(jauge); }
-        var v = pv + "%", niv = pv < 25 ? "critique" : pv < 50 ? "basse" : "";
-        if (jauge.style.getPropertyValue("--dcc-pv") !== v) jauge.style.setProperty("--dcc-pv", v);
-        if ((jauge.getAttribute("data-niveau") || "") !== niv) { if (niv) jauge.setAttribute("data-niveau", niv); else jauge.removeAttribute("data-niveau"); }
-      } else if (jauge) jauge.remove();
     });
-  }
-  function pvCombattant(ids) {
-    for (var i = 0; i < ids.length; i++) {
-      var id = ids[i].trim(), b = /^\d{1,12}$/.test(id) ? document.querySelector("#db_combat #combattant_" + id + " .combat_joueur_barre_int") : null;
-      var m = b && (b.style.width || "").match(/^([\d.]+)%$/);
-      if (m) return Math.max(0, Math.min(100, Math.round(+m[1])));
-      // Une largeur en pixels : rapportée à celle de son cadre
-      var ext = b && b.parentElement;
-      if (b && ext && ext.offsetWidth > 0) return Math.max(0, Math.min(100, Math.round(b.offsetWidth / ext.offsetWidth * 100)));
-    }
-    return null;
   }
   // Le menu du combat : chaque action nommée pour les lecteurs d'écran, d'après son icône. Copie du 26/10/2026, 08:07 :
   // #icon-79 (repère), #icon-14 (même tracé que attaque_cac), #icon-gun, #icon-12 (bouclier), #icon-soigner, #icon-tourauto,
@@ -5646,6 +5792,7 @@
   // Les touches d'action du menu de combat, et celle en cours : la première case active qui n'est pas action_9, s'il n'y en a
   // pas d'autre active avant elle (les mêmes règles que les sélecteurs d'avant la v0.119.0)
   function majEnCoursCombat() {
+    if (!TICKET.combat) return;
     var menu = document.getElementById("combat_menu");
     if (!menu) return;
     var avant = false;
@@ -5668,61 +5815,6 @@
       var b = zone.querySelector("#" + id);
       for (var e = b && b.parentElement; e && e !== zone; e = e.parentElement) if (!e.hasAttribute("data-dcc-enveloppe")) e.setAttribute("data-dcc-enveloppe", "");
     });
-  }
-  // Pourquoi un avatar ne se voit pas sur la carte du combat : la structure seulement (tailles, styles calculés, ce qui
-  // couvre le pion), sans nom ni identifiant de personnage, à copier et à renvoyer
-  function diagCarteCombat() {
-    var carte = document.querySelector("#combat_carte");
-    if (!carte) { annoncerPupitre("Pas de carte de combat affichée"); return; }
-    var cs = function (e, p) { return e ? getComputedStyle(e)[p] : "-"; };
-    var taille = function (e) { if (!e) return "absent"; var r = e.getBoundingClientRect(); return Math.round(r.width) + "×" + Math.round(r.height); };
-    var decrit = function (e) { return e ? e.tagName.toLowerCase() + (e.id && !/\d{3,}/.test(e.id) ? "#" + e.id : "") + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\s+/).slice(0, 3).join(".") : "") : "rien"; };
-    var r = carte.getBoundingClientRect(), l = [
-      "DC Confort " + VERSION + " · diagnostic de la carte de combat",
-      "html : " + document.documentElement.className.split(/\s+/).filter(function (c) { return /^dcc-/.test(c); }).join(" "),
-      "pions actifs : " + carteActive("pions") + " · carte " + taille(carte) + " à " + Math.round(r.left) + "," + Math.round(r.top) + " · transform " + cs(carte, "transform") + " · overflow " + cs(carte, "overflow")
-    ];
-    Array.prototype.slice.call(carte.querySelectorAll(".icon_perso"), 0, 30).forEach(function (pion, i) {
-      var jeu = pion.querySelector(".le_icon_perso"), cadre = pion.querySelector(":scope > .dcc-pion"), av = cadre && cadre.querySelector(".dcc-av"), img = av && av.querySelector("img");
-      var cache = null;
-      for (var e = cadre; e && e !== carte.parentNode; e = e.parentElement) { var s = getComputedStyle(e); if (s.display === "none" || s.visibility === "hidden" || s.opacity === "0") { cache = decrit(e) + " (" + (s.display === "none" ? "display none" : s.visibility === "hidden" ? "visibility hidden" : "opacity 0") + ")"; break; } }
-      var dessus = "-";
-      if (cadre) { var b = cadre.getBoundingClientRect(), h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); dessus = !h ? "hors écran" : cadre.contains(h) ? "l'avatar" : pion.contains(h) ? "le pion du jeu : " + decrit(h) : decrit(h); }
-      l.push("#" + (i + 1) + " camp " + (pion.getAttribute("data-dcc-camp") || "-") + " · pion " + taille(pion) + " " + cs(pion, "position") + " z " + cs(pion, "zIndex")
-        + " · jeu " + (jeu ? (typeof jeu.className === "string" ? jeu.className : "") + " " + taille(jeu) + " op " + cs(jeu, "opacity") + " " + cs(jeu, "display") : "absent")
-        + " · avatar " + (cadre ? taille(cadre) + " op " + cs(cadre, "opacity") + " z " + cs(cadre, "zIndex") + " " + cs(cadre, "display") + "/" + cs(cadre, "visibility") : "absent")
-        + " · rond " + taille(av) + " · image " + (img ? (img.complete ? img.naturalWidth + " px" : "en chargement") : "aucune")
-        + " · caché par " + (cache || "rien") + " · au centre : " + dessus
-        + " · santé " + (function () { var ids = (pion.getAttribute("ids") || "").split(","), pv = pvCombattant(ids), j = cadre && cadre.querySelector(":scope > .dcc-pv"), bi = null;
-          ids.some(function (x) { bi = /^\d{1,12}$/.test(x.trim()) ? document.querySelector("#db_combat #combattant_" + x.trim() + " .combat_joueur_barre_int") : null; return !!bi; });
-          return (pv === null ? "non lue" : pv + " %") + " (barre du jeu " + (bi ? "« " + (bi.style.width || "sans largeur") + " »" : document.querySelector("#db_combat") ? "absente" : "fenêtre du combat fermée") + ") · fil " + (j ? taille(j) : "absent"); })());
-    });
-    copierTexte(l.join("\n"), "Diagnostic de la carte de combat");
-  }
-  // Pourquoi les anciennes conversations ne viennent pas : ce que le jeu regarde pour charger la suite (son bloc .content,
-  // sa liste, sa dernière ligne, son verrou), en tailles et en nombres seulement, sans titre ni nom, à copier et à renvoyer
-  function diagListeMessages() {
-    var jq = pageWin.jQuery, liste = document.getElementById("liste_messages");
-    if (!liste) { annoncerPupitre("Pas de liste des conversations"); return; }
-    var cs = function (e, p) { return e ? getComputedStyle(e)[p] : "-"; };
-    var evts = function (e) { try { var d = jq && jq._data ? jq._data(e, "events") : null; return d ? Object.keys(d).join(",") || "aucun" : "inconnus"; } catch (x) { return "illisibles"; } };
-    var contenus = liste.querySelectorAll(".content"), c = contenus[0], uls = c ? c.querySelectorAll("ul") : [], ul = uls[0];
-    var hJ = c && jq ? jq(c).height() : null, ulJ = ul && jq ? jq(ul).height() : null;
-    var lis = liste.querySelectorAll("li.message"), caches = Array.prototype.filter.call(lis, function (li) { return !li.getClientRects().length; }).length;
-    var derniers = document.querySelectorAll("#zone_messagerie .content li:last-child"), d0 = derniers[0];
-    var loader = document.querySelector("#zone_messagerie .loader"), dossier = document.getElementById("current_folder");
-    var l = [
-      "DC Confort " + VERSION + " · diagnostic de la liste des conversations",
-      "html : " + document.documentElement.className.split(/\s+/).filter(function (k) { return /^dcc-/.test(k); }).join(" "),
-      "panneau : display " + cs(liste, "display") + " (style « " + (liste.style.display || "") + " ») · overflow " + cs(liste, "overflowY") + " · " + liste.clientHeight + " visibles / " + liste.scrollHeight + " · défilé " + liste.scrollTop,
-      "blocs .content : " + contenus.length + (c ? " · le premier : overflow " + cs(c, "overflowY") + " · " + c.clientHeight + " visibles / " + c.scrollHeight + " · défilé " + Math.round(c.scrollTop) + " · événements jQuery : " + evts(c) : ""),
-      "listes ul dans .content : " + uls.length + (ul ? " · la première : " + (ul.id ? "#" + ul.id : "sans id") + ", " + ul.children.length + " enfants" : ""),
-      "règle du jeu : défilé + hauteur (" + hJ + ") ≥ liste (" + ulJ + ") + 16 → " + (c && hJ !== null && ulJ !== null ? (c.scrollTop + hJ >= ulJ + 16 ? "oui" : "non, il manque " + Math.round(ulJ + 16 - c.scrollTop - hJ) + " px") : "?"),
-      "conversations : " + lis.length + " (" + caches + " masquées) · dernières lignes vues par le jeu : " + derniers.length + (d0 ? " · la première : " + d0.tagName.toLowerCase() + "." + String(d0.className).trim().split(/\s+/).join(".") + " numéro " + (d0.getAttribute("data-numero") || "absent") : ""),
-      "dossier courant : " + (dossier ? "data-id " + (dossier.getAttribute("data-id") || "absent") : "absent") + " · chargeur : " + (loader ? "présent, canLoad " + (jq ? String(jq(loader).data("canLoad")) : "?") + ", " + cs(loader, "visibility") : "absent"),
-      "jeu : " + (jeuMessagerie() && typeof jeuMessagerie().loadFolderContent === "function" ? "loadFolderContent présent" : "loadFolderContent absent") + " · jQuery " + (jq && jq.fn ? jq.fn.jquery : "absent")
-    ];
-    copierTexte(l.join("\n"), "Diagnostic de la liste des conversations");
   }
   // Les colonnes de bulles de cases voisines ne se couvrent pas : la plus basse à l'écran reste près de son pion, celles
   // qu'elle couvrirait remontent juste au-dessus, avec un fil jusqu'à leur pion. Calculé à chaque bulle posée ou retirée et
@@ -5996,7 +6088,7 @@
       else if (k === "nouveau" && b && typeof b.texte === "string" && Number.isFinite(b.t)) brouillons[k] = { texte: b.texte.slice(0, 20000), t: b.t, cible: String(b.cible || "").slice(0, 300), sujet: String(b.sujet || "").slice(0, 35) };
     });
   }
-  function messagerieActive() { return racine.classList.contains("dcc-confort") && !racine.classList.contains("dcc-cede-messagerie"); }
+  function messagerieActive() { return TICKET.courrierFil && racine.classList.contains("dcc-confort") && !racine.classList.contains("dcc-cede-messagerie"); }
   function sansAccents(t) { return String(t).toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
   function nouveauTri(liste) {
     var tri = k(el("select", "dcc-tri"));
@@ -7083,7 +7175,8 @@
     if (encart) { encart.append(el("span", "dcc-im-encart-titre", "Entête"), entete); majEncart(); zone.addEventListener("dcc-entete", majEncart); zone.dccMajEncart = majEncart; }
     barre.append(encart ? "" : entete, action);
     if (!opts.sansCiter) barre.append(citer);
-    barre.append(modele, signer);
+    if (TICKET.modeles) barre.append(modele);
+    barre.append(signer);
     var avant = opts.avant || zone;
     avant.parentNode.insertBefore(barre, avant);
     if (encart) avant.parentNode.insertBefore(encart, avant);
@@ -8018,7 +8111,8 @@
     var maj = function () {
       var cle = zone.getAttribute("data-dcc-entete") || "", e = ENTETES_RP.filter(function (x) { return x[0] + "|" + x[1] === cle; })[0];
       var nom = e ? e[1] : "Sans entête", c = e ? transmissionDe(balise(e)).couleur : "";
-      ecrireSiChange(puce.querySelector(".dcc-im-puce-nom"), nom);
+      // Sans entête, la puce ne montre qu'un crayon : le nom complet est dans la bulle et l'aria-label (18/12/2026)
+      ecrireSiChange(puce.querySelector(".dcc-im-puce-nom"), e ? nom : "✎");
       if (c) puce.style.setProperty("--dcc-tr", c); else puce.style.removeProperty("--dcc-tr");
       var t = "Entête : " + nom + " (action rapide, modèle, signature dans ce menu)";
       if (puce.title !== t) { puce.title = t; puce.setAttribute("aria-label", t); }
@@ -8103,7 +8197,7 @@
         ENTETES_RP.forEach(function (e) { var v = e[0] + "|" + e[1]; entree(e[1], function () { choisir(v); }, { coche: cle === v, couleur: transmissionDe(balise(e)).couleur }); });
         menu.appendChild(el("div", "dcc-k-sep"));
         entree("Action rapide", function () { remplir("actions"); var b = menu.querySelectorAll("button")[1]; if (b) b.focus(); }, { note: "▸" });
-        entree("Modèle", function () { remplir("modeles"); var b = menu.querySelectorAll("button")[1]; if (b) b.focus(); }, { note: "▸" });
+        if (TICKET.modeles) entree("Modèle", function () { remplir("modeles"); var b = menu.querySelectorAll("button")[1]; if (b) b.focus(); }, { note: "▸" });
         entree("Signature", function () {
           fermer(false);
           var s = magSignature.lire(), barre = saisie.querySelector(".dcc-outils-rp");
@@ -8201,13 +8295,18 @@
     var vw = window.innerWidth, vh = window.innerHeight, y = Math.max(8, Math.min(p.y, vh - lh - 8));
     var fen = Object.keys(fenetresIm).map(function (c) { return fenetresIm[c]; }).filter(function (x) { return x.isConnected && !x.classList.contains("dcc-replie"); }).map(function (x) { return x.getBoundingClientRect(); });
     var liste = document.getElementById("liste_messages"), rl = liste && visible(liste) ? liste.getBoundingClientRect() : null, obst = fen.concat(rl && rl.width ? [rl] : []);
-    var libre = function (x) { return x >= 8 && x + lw <= vw - 8 && obst.every(function (r) { return x + lw <= r.left || x >= r.right || y + lh <= r.top || y >= r.bottom; }); };
-    var cands = [];
-    fen.forEach(function (r) { cands.push(r.left - 12 - lw, r.right + 12); });
-    if (rl && rl.width) cands.push(rl.left - 12 - lw);
-    if (!fen.length) cands.unshift(p.x);
-    var bons = cands.map(Math.round).filter(libre).sort(function (a, b) { return Math.abs(a - p.x) - Math.abs(b - p.x); });
-    return bons.length ? { x: bons[0], y: y } : null;
+    var libreA = function (x, l) { return x >= 8 && x + l <= vw - 8 && obst.every(function (r) { return x + l <= r.left || x >= r.right || y + lh <= r.top || y >= r.bottom; }); };
+    // Largeur d'abord celle de la place retenue, puis de plus en plus étroite (jusqu'à 340 px) : à 1366, la première fenêtre
+    // (520 px) laisse de chaque côté une place de 380 à 420 px, où la deuxième tenait sans l'être à pleine largeur (0.150.0)
+    for (var w = lw; w >= Math.min(lw, 340); w -= 20) {
+      var cands = [];
+      fen.forEach(function (r) { cands.push(r.left - 12 - w, r.right + 12); });
+      if (rl && rl.width) cands.push(rl.left - 12 - w);
+      if (!fen.length) cands.unshift(p.x);
+      var bons = cands.map(Math.round).filter(function (x) { return libreA(x, w); }).sort(function (a, b) { return Math.abs(a - p.x) - Math.abs(b - p.x); });
+      if (bons.length) return { x: bons[0], y: y, w: w };
+    }
+    return null;
   }
   function bulleIm(boite, conv, m, suite) {
     var b = el("div", "dcc-im-msg" + (m.moi ? " dcc-im-moi" : "") + (suite ? " dcc-suite" : "") + (m.source === "jeu" ? " dcc-im-ouvert" : ""));
@@ -8291,11 +8390,12 @@
     r.appendChild(el("span", null, (enTete ? "↑ " : "") + n + (enTete ? (n > 1 ? " messages plus anciens" : " message plus ancien") : (n > 1 ? " messages pas encore chargés" : " message pas encore chargé"))));
     r.title = (noms.length ? noms.slice(0, 6).join(", ") + (noms.length > 6 ? "…" : "") : "") + (plage ? (noms.length ? " · " : "") + plage : "");
     if (vides) { r.appendChild(el("em", null, "le jeu n'a rien rendu")); return r; }
-    var bt = k(el("button", "dcc-im-charger", enCours ? "Chargement…" : echec ? "Réessayer" : "Lire le plus récent"), "puce");
+    var bt = k(el("button", "dcc-im-charger", enCours ? "Chargement…" : echec ? "Réessayer" : "Lire le précédent ↑"), "puce");
     bt.disabled = enCours;
     bt.title = "Lit un message auprès du jeu, comme un clic dans sa fenêtre" + " (Alt+↑)";
     r.setAttribute("data-premier", a.id);
-    bt.addEventListener("click", function () { lireTrouIm(conv, r, liste); });
+    bt.dccLire = function () { lireTrouIm(conv, r, liste); };
+    bt.addEventListener("click", bt.dccLire);
     r.appendChild(bt);
     return r;
   }
@@ -8318,7 +8418,7 @@
       if (!bt) continue;
       if (bt.disabled) return; // une lecture en cours : la touche attend qu'elle finisse
       bt.focus();
-      bt.click();
+      if (bt.dccLire) bt.dccLire();
       return;
     }
     annoncerPupitre("Tous les messages de cette conversation sont lus");
@@ -8337,10 +8437,11 @@
     var vw = window.innerWidth, vh = window.innerHeight, p = placeCourrier || { w: 520, h: Math.min(640, vh - 120), x: Math.round(vw / 2 - 260), y: 70 };
     // Jamais plus large ni plus haute que l'écran, même sous 356 px (lot 125, K14 : 340 px au moins débordaient)
     var lw = Math.min(vw - 16, Math.max(340, Math.min(p.w, vw - 16))), lh = Math.min(vh - 16, Math.max(320, Math.min(p.h, vh - 16)));
-    var x = Math.max(8, Math.min(p.x + rang * 24, vw - lw - 8)), y = Math.max(8, Math.min(p.y + rang * 24, vh - lh - 8));
+    // Cascade (plus de place libre) : 36 px par fenêtre, la hauteur de la ligne du titre, pour que l'en-tête de celles de derrière se lise
+    var x = Math.max(8, Math.min(p.x + rang * 24, vw - lw - 8)), y = Math.max(8, Math.min(p.y + rang * 36, vh - lh - 8));
     // Lot 124 : la place libre d'abord (la deuxième fenêtre à côté de la première, aucune sur la liste) ; la cascade sinon
     var libre = placeLibreIm(lw, lh, { x: Math.max(8, Math.min(p.x, vw - lw - 8)), y: p.y });
-    if (libre) { x = libre.x; y = libre.y; }
+    if (libre) { x = libre.x; y = libre.y; lw = libre.w; }
     w.style.left = x + "px"; w.style.top = y + "px"; w.style.width = lw + "px"; w.style.height = lh + "px";
   }
   function retenirFenetreIm(w) {
@@ -9594,7 +9695,7 @@
       if (nouvelle) {
         historique.unshift({ id: cle, t: Date.now(), type: type, titre: titreBox, texte: texteNotif(box) });
         nouvelles++;
-        if (mode !== "muette") { sonores++; if (/combat/i.test(type)) combatSonore = true; if (estVol) volSonore = true; }
+        if (mode !== "muette") { sonores++; if (/combat/i.test(type)) combatSonore = true; if (estVol && TICKET.sonVol) volSonore = true; }
       }
       clearTimeout(minuteurs.get(box));
       box.classList.toggle("dcc-rangee-choix", mode !== "normale");
@@ -10612,7 +10713,7 @@
     return r.slice(-MAX_FOUILLES);
   }
   function fouillesStockees() { var s = magFouilles.lire(); return Array.isArray(s) ? s : []; }
-  var fouilles = fusionFouilles(fouillesStockees(), []);
+  var fouilles = TICKET.fouille ? fusionFouilles(fouillesStockees(), []) : [];
   // Un autre onglet a pu écrire depuis : on repart de ce qui est stocké, plus ce que cet onglet sait
   function relireFouilles() { fouilles = fusionFouilles(fouillesStockees(), fouilles); }
   // Les historiques des deux autres scripts, relus à chaque chargement (la fusion ne double rien) ; jamais effacés
@@ -10668,6 +10769,7 @@
   }
   var reponsesEcoutees = false;
   function ecouterReponsesFouille() {
+    if (!TICKET.fouille) return;
     var jq = pageWin.jQuery;
     if (reponsesEcoutees || typeof jq !== "function") return;
     try {
@@ -10697,6 +10799,7 @@
     return n > 0 ? n : null;
   }
   function majFouille() {
+    if (!TICKET.fouille) return;
     ecouterReponsesFouille();
     var zone = document.getElementById("action_actuelle");
     if (!zone) return;
@@ -10865,7 +10968,7 @@
       if (!l || l.n !== n) { l = lecturesNeuvo[cle] = { n: n, t: Date.now(), avant: l ? { n: l.n, t: l.t } : null }; }
       if (!plein && l.avant && l.n > l.avant.n) {
         var parSeconde = (l.n - l.avant.n) / Math.max(1, (l.t - l.avant.t) / 1000), reste = (max - n) / parSeconde;
-        titre += " : plein dans " + (reste >= 3600 ? Math.round(reste / 3600) + " h" : reste >= 60 ? Math.round(reste / 60) + " min" : "moins d'une minute") + " environ";
+        if (TICKET.pleinDans) titre += " : plein dans " + (reste >= 3600 ? Math.round(reste / 3600) + " h" : reste >= 60 ? Math.round(reste / 60) + " min" : "moins d'une minute") + " environ";
       }
       if (cas.closest("#equipement_inventaire")) appareils.push({ n: n, max: max, part: part, plein: plein, quand: (titre.split(" : ")[1] || "").replace(/ environ$/, "") });
       titres.push(titre);
@@ -11342,7 +11445,8 @@
         var cellule = function (v) { return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
         csv.addEventListener("click", function () { copie(csv, "Copier en CSV", ["Date;Nom;Texte;Alerte"].concat(visibles().map(function (c) { return [c.date, c.nom, c.texte, c.alerte ? "oui" : "non"].map(cellule).join(";"); })).join("\n")); });
         ["keydown", "keyup", "keypress"].forEach(function (t) { barre.addEventListener(t, function (e) { if (e.key !== "Escape") e.stopPropagation(); }); });
-        barre.append(champ, lab, el("span", "dcc-nb-lignes"), copier, csv);
+        barre.append(champ, lab, el("span", "dcc-nb-lignes"), copier);
+        if (TICKET.terminalCsv) barre.appendChild(csv);
         var conteneur = lignes[0].parentNode;
         conteneur.parentNode.insertBefore(barre, conteneur);
       }
@@ -11406,7 +11510,7 @@
   // tu quittes la page ou changes d'onglet. Avant d'écrire, les lignes notées par un autre onglet du jeu sont reprises.
   var magHisto = magasin("histoChat"), HISTO_MAX = 6000, HISTO_RYTHME = 30000, cleHisto = Object.create(null), histoAEcrire = null, histoEcrit = 0;
   function histoValide(e) { return e && Number.isFinite(e.t) && Date.now() - e.t < SEPT_JOURS && typeof e.s === "string" && typeof e.a === "string" && typeof e.x === "string"; }
-  var histo = (function (brut) { return (Array.isArray(brut) ? brut : []).filter(histoValide).slice(-HISTO_MAX); })(magHisto.lire());
+  var histo = TICKET.historique ? (function (brut) { return (Array.isArray(brut) ? brut : []).filter(histoValide).slice(-HISTO_MAX); })(magHisto.lire()) : [];
   var jourDe = function (t) { var d = new Date(t); return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); };
   var cleDe = function (e) { var d = new Date(e.t); return e.s + "|" + e.a + "|" + e.x + "|" + jourDe(e.t) + "|" + d.getHours() + ":" + d.getMinutes() + (e.r ? "#" + e.r : ""); };
   histo.forEach(function (e) { cleHisto[cleDe(e)] = true; });
@@ -11448,6 +11552,7 @@
     return r;
   }
   function noterHistorique(ligne) {
+    if (!TICKET.historique) return;
     if (!ligne.parentNode || ligne.parentNode.id !== "chatContent") return;
     var x = texteLigne(ligne);
     if (!x) return;
@@ -11490,6 +11595,7 @@
     return svg;
   }
   function brancherHistorique() {
+    if (!TICKET.historique) return;
     var ul = document.querySelector("#onglets_chat ul");
     if (!ul || ul.querySelector(":scope > li.dcc-hist")) return;
     // Un vrai bouton dans l'onglet (un « li » ne peut pas porter le rôle de bouton) : Entrée et Espace l'ouvrent d'eux-mêmes
@@ -11532,6 +11638,7 @@
   // résultat garde la phrase seule
   STYLE_HISTO += "\n.vide.dcc-vide-tout { padding-top: var(--dcc-vide-haut, 12px); text-align: var(--dcc-vide-centre, start); background: var(--dcc-vide-img, none) center 18px / 96px 72px no-repeat; }";
   function ouvrirHistorique(oui) {
+    if (!TICKET.historique) return;
     if (oui && !hoteHisto) {
       hoteHisto = marquerMouvement(el("div", "dcc-hote-hist"));
       var ombreH = hoteHisto.attachShadow({ mode: "open" });
@@ -11920,7 +12027,7 @@
   // En bas à droite de la carte visible, au-dessus du panneau de lieu s'il est là ; recalculé quand la page change
   function placerNotifs() {
     if (!racine.classList.contains("dcc-refonte") || racine.classList.contains("dcc-cede-notifs")) return;
-    var carte = Array.prototype.filter.call(document.querySelectorAll("#zone_carte"), function (c) { return c.getClientRects().length; })[0];
+    var carte = Array.prototype.filter.call(document.querySelectorAll("#zone_carte, #main_fight #combat_zone_carte"), function (c) { return c.getClientRects().length; })[0];
     if (!carte) return;
     var cr = cadreVisible(carte), bas = cr.bottom, lieu = document.getElementById("zone_informations_lieu");
     if (lieu && lieu.getClientRects().length) { var lr = lieu.getBoundingClientRect(); if (lr.top < cr.bottom && lr.bottom > cr.bottom - 120 && lr.right > cr.right - 300) bas = Math.min(bas, lr.top); }
@@ -12189,7 +12296,8 @@
     // Le lieu n'est qu'en bas de la carte (une donnée, une place) : une case d'une version plus ancienne est retirée
     var li = caseBandeau("dcc-lieu", pti, null);
     var c = document.querySelector("#txt_credits span"), chiffres = c ? c.textContent.replace(/\D/g, "") : "";
-    var cr = caseBandeau("dcc-cr", li || pti, chiffres ? Number(chiffres).toLocaleString("fr-FR").replace(/\s/g, " ") + " Cr" : null);
+    // (pendant la montée du nombre, H1, la case n'est pas récrite : le comptage écrit les valeurs intermédiaires)
+    var cr = comptageCr ? document.querySelector("#bandeau ul.menus > li.dcc-cr") : caseBandeau("dcc-cr", li || pti, chiffres ? texteCr(Number(chiffres)) : null);
     racine.classList.toggle("dcc-pp-cr", !!cr);
     var al = pupitre() ? alertesFaimSoif() : "";
     var fs = caseBandeau("dcc-alerte-fs", cr || li || pti, al || null, al ? "Le jeu signale ta faim ou ta soif : la jauge est dans ta fiche" : null);
@@ -12321,7 +12429,6 @@
     etape("visite", function () { majVisite(false); });
     etape("appareil", majAppareil);
     etape("munitions", majMunitions);
-    etape("comparaison", majComparaisons);
     etape("sacs", majOutilsSacs);
     etape("relations", majRelationsPions);
     etape("lieu", majDescriptionLieu);
@@ -12351,6 +12458,105 @@
     // Avec l'ambiance de lieu seulement (coupée par défaut) : seul, ce son sonnait comme une notification (v0.109.2)
     if (sorteLieuVue && s !== sorteLieuVue && sons && reglages.ambiance === "douce") sons.jouer("lieu");
     sorteLieuVue = s;
+  }
+  // ---------- Lot H : lecture des gains, lumière de l'heure, fiches d'objet, santé critique (classement : forum ; le liseré de
+  // santé en combat : à demander, TICKET.h7Combat) ----------
+  // H1 : ce que le jeu vient d'ajouter à tes crédits, à ton expérience ou à ta forme, deux secondes ; rien n'est gardé
+  // (la base est celle de la lecture d'avant, dans cette page). Jamais à la première lecture, ni 5 s après un changement de lieu,
+  // ni en combat (la forme y est lue dans la fenêtre du combat). Les fiches « #barre_experience .bigInfo span » : À CONFIRMER EN JEU.
+  var gainsBase = null, gainsSilence = 0, gainsLieu = "", gainsMinuteries = Object.create(null);
+  function chiffreLu(t) { var v = parseFloat(String(t == null ? "" : t).replace(/[^\d.,-]/g, "").replace(",", ".")); return Number.isFinite(v) ? v : NaN; }
+  function lireGains() {
+    var c = document.querySelector("#txt_credits span"), xp = valeursBarre("barre_experience"), fo = valeursBarre("barre_forme");
+    return { cr: c && /\d/.test(c.textContent) ? Number(c.textContent.replace(/\D/g, "")) : NaN, xp: xp ? chiffreLu(xp[0]) : NaN, fo: fo ? chiffreLu(fo[0]) : NaN };
+  }
+  // H1 : les crédits montent de l'ancienne à la nouvelle valeur en 300 ms, 5 pas ; majBandeauEtat ne touche pas la case entre-temps
+  var comptageCr = false;
+  function texteCr(v) { return v.toLocaleString("fr-FR").replace(/\s/g, " ") + " Cr"; }
+  function compterCr(li, de, vers) {
+    var n = 0;
+    comptageCr = true;
+    (function pas() {
+      n++;
+      var v = n >= 5 ? vers : Math.round(de + (vers - de) * n / 5), t = texteCr(v);
+      if (li.isConnected && li.textContent !== t) li.textContent = t;
+      if (n < 5) setTimeout(pas, 60); else { comptageCr = false; etape("bandeau d'état", majBandeauEtat); }
+    })();
+  }
+  function annoncerGain(k, d, de, vers) {
+    var cible = k === "cr" ? document.querySelector("#bandeau li.dcc-cr") || document.getElementById("txt_credits") : document.getElementById(k === "xp" ? "barre_experience" : "barre_forme");
+    if (!cible) return;
+    cible.setAttribute("data-gain", "+" + nombreFr(d));
+    if (k === "cr" && cible.classList.contains("dcc-cr") && racine.getAttribute("data-dcc-mouvement") !== "aucun" && !comptageCr) compterCr(cible, de, vers);
+    clearTimeout(gainsMinuteries[k]);
+    gainsMinuteries[k] = setTimeout(function () { cible.removeAttribute("data-gain"); }, racine.getAttribute("data-dcc-mouvement") === "aucun" || racine.classList.contains("dcc-origine") ? 2000 : 2100);
+  }
+  function majGains() {
+    var lieu = idFond();
+    if (lieu !== gainsLieu) { if (gainsLieu) gainsSilence = Date.now() + 5000; gainsLieu = lieu; }
+    var n = lireGains();
+    if (!gainsBase) { gainsBase = n; return; }
+    ["cr", "xp", "fo"].forEach(function (k) {
+      if (!Number.isFinite(n[k])) return;
+      var d = n[k] - gainsBase[k];
+      if (d > 0 && Number.isFinite(gainsBase[k]) && Date.now() >= gainsSilence && !(enCombat && k === "fo")) annoncerGain(k, d, gainsBase[k], n[k]);
+      gainsBase[k] = n[k];
+    });
+  }
+  // H7, Jeu d'origine : seul, sans la Maquette, le quart de santé est lu ici (la Maquette le lit dans majPortrait)
+  function majSanteOrigine() {
+    if (!racine.classList.contains("dcc-origine")) return;
+    var v = valeursBarre("barre_sante"), cur = v ? chiffreLu(v[0]) : NaN, max = v ? chiffreLu(v[1]) : NaN, basse = Number.isFinite(cur) && max > 0 && cur / max < .25;
+    if (racine.classList.contains("dcc-sante-basse") !== basse) racine.classList.toggle("dcc-sante-basse", basse);
+  }
+  function majHud() { majGains(); majSanteOrigine(); }
+  // H2 : la lumière de l'heure : une couche de teinte au-dessus du fond, une fois par heure, l'horloge de la machine.
+  // Entrante : 4 s d'opacité ; sans mouvement, tout de suite. Le fond du jeu selon l'heure : À CONFIRMER EN JEU
+  var teinteActuelle = null, teinteMinuterie = 0;
+  function tranchHeure(h) { return h >= 5 && h < 8 ? "aube" : h >= 8 && h < 18 ? "jour" : h >= 18 && h < 21 ? "crepuscule" : "nuit"; }
+  function majHeure() {
+    clearTimeout(teinteMinuterie);
+    var maintenant = new Date();
+    teinteMinuterie = setTimeout(majHeure, (3600 - maintenant.getMinutes() * 60 - maintenant.getSeconds()) * 1000 + 500);
+    // Les couches hors de l'hôte courant partent toujours (changement d'apparence, DC Confort coupé)
+    var origine = racine.classList.contains("dcc-origine"), hote = !reglages.actif ? null : origine ? document.body : (racine.classList.contains("dcc-maquette") ? document.querySelector("body > .dcc-decor") : null);
+    Array.prototype.forEach.call(document.querySelectorAll(".dcc-teinte"), function (t) { if (t.parentNode !== hote) t.remove(); });
+    if (!hote) { teinteActuelle = null; return; }
+    var tr = tranchHeure(maintenant.getHours());
+    if (teinteActuelle && teinteActuelle.el.parentNode === hote && teinteActuelle.tr === tr) return;
+    var anciennes = Array.prototype.slice.call(hote.querySelectorAll(":scope > .dcc-teinte")), n = el("div", "dcc-teinte");
+    n.setAttribute("data-dcc-heure", tr); n.setAttribute("aria-hidden", "true");
+    hote.appendChild(n);
+    var doux = anciennes.length && racine.getAttribute("data-dcc-mouvement") !== "aucun";
+    teinteActuelle = { el: n, tr: tr };
+    if (!doux) { anciennes.forEach(function (a) { a.remove(); }); n.classList.add("dcc-teinte-on"); return; }
+    // (deux images : la couche doit être peinte à zéro avant de se fondre)
+    requestAnimationFrame(function () { requestAnimationFrame(function () { n.classList.add("dcc-teinte-on"); }); });
+    setTimeout(function () { anciennes.forEach(function (a) { a.remove(); }); }, 4200);
+  }
+  // H5 : la famille d'un objet et son usure, lues dans la bulle que le jeu vient de remplir (#infoBox au survol, .infoBoxFixed
+  // épinglée) : data-famille et --dcc-usure ; aucune comparaison avec ce que tu portes. La classe « objet_type_<Type> » de
+  // l'image de la bulle et le texte de .typeinfo : À CONFIRMER EN JEU (la classe est relevée sur les cases de l'inventaire)
+  var FAMILLES_OBJET = [[/^(arme|secondaire)/, "arme"], [/^(tete|buste|jambes|pieds|implant|vetement|tenue)/, "protection"], [/^(consommable|soin|nourriture|boisson|drogue)/, "soin"],
+    [/^(appareil|terminal|aitl|deck)/, "appareil"], [/^(materiel|conteneur|paquet|neuvopack)/, "materiel"], [/^premium/, "premium"]];
+  function familleDeBulle(b) {
+    var im = b.querySelector("img[class*='objet_type_']"), m = im ? /\bobjet_type_([A-Za-z]+)/.exec(im.className) : null, t = m ? m[1] : "";
+    if (!t) { var ti = b.querySelector(".typeinfo"); t = ti ? ti.textContent : ""; }
+    t = sansAccents(String(t).trim()).toLowerCase();
+    for (var i = 0; i < FAMILLES_OBJET.length; i++) if (FAMILLES_OBJET[i][0].test(t)) return FAMILLES_OBJET[i][1];
+    return "";
+  }
+  function majFichesObjet() {
+    Array.prototype.forEach.call(document.querySelectorAll("#infoBox, .infoBoxFixed"), function (b) {
+      if (!b.querySelector(".titreinfo")) { if (b.hasAttribute("data-famille")) b.removeAttribute("data-famille"); return; }
+      var f = familleDeBulle(b);
+      if (f) { if (b.getAttribute("data-famille") !== f) b.setAttribute("data-famille", f); } else if (b.hasAttribute("data-famille")) b.removeAttribute("data-famille");
+      var d = b.querySelector(".durabiliteinfo"), pv = d && d.querySelector(".item_pv"), mx = d && d.querySelector(".item_pv_max");
+      if (!d) return;
+      var a = pv ? chiffreLu(pv.textContent) : NaN, m = mx ? chiffreLu(mx.textContent) : NaN;
+      var u = Number.isFinite(a) && m > 0 ? Math.max(0, Math.min(1, a / m)).toFixed(3) : "";
+      if (d.style.getPropertyValue("--dcc-usure") !== u) { if (u) d.style.setProperty("--dcc-usure", u); else d.style.removeProperty("--dcc-usure"); }
+    });
   }
   // Lot N (07/12/2026) : un nom coupé par la Maquette (« … », lignes au plus) se lit en entier au survol, dans une bulle
   // sous lui. Rien ne paraît si le nom tient en entier. Un seul écouteur ; la taille n'est lue qu'au survol, 250 ms après
@@ -12530,108 +12736,8 @@
     var pv = parseFloat((info.querySelector(".item_pv") || {}).textContent), mx = parseFloat((info.querySelector(".item_pv_max") || {}).textContent);
     // En boutique, l'état est « Etat max. : 85 », sans état courant
     if (!(mx > 0)) { var em = ((info.querySelector(".durabiliteinfo") || {}).textContent || "").match(/max\.?\s*:?\s*(\d+)/i); if (em) mx = +em[1]; }
-    // Les pré-requis : « 50pts en Force », le nom d'une compétence connue (le texte suivant peut y être collé), lus hors du
-    // comparatif déjà posé
-    var prerequis = [], re = RE_PREREQUIS || (RE_PREREQUIS = new RegExp("(\\d+)\\s*pts?\\s+en\\s+(" + NOMS_STATS.filter(Boolean).join("|") + ")", "g")), pr, texte = "";
-    re.lastIndex = 0;
-    for (var w = document.createTreeWalker(info, NodeFilter.SHOW_TEXT), tn; (tn = w.nextNode());) if (!tn.parentNode.closest(".dcc-compare")) texte += tn.nodeValue + " ";
-    while ((pr = re.exec(texte))) prerequis.push({ comp: pr[2], v: +pr[1] });
     return { id: info.getAttribute("id_item") || "", nom: ((info.querySelector(".titreinfo") || {}).textContent || "").replace(/\s+/g, " ").trim().replace(/\.$/, ""), genre: genreObjet(type),
-      degats: d ? (d.min + d.max) / 2 : null, armes: armes, stats: stats, casse: casse, etat: Number.isFinite(pv) && mx > 0 ? Math.round(pv / mx * 100) : null, etatMax: mx > 0 ? mx : null, prerequis: prerequis };
-  }
-  function objetsPortes() {
-    var r = Object.create(null), vus = Object.create(null);
-    Array.prototype.forEach.call(document.querySelectorAll("#equipement_inventaire .case_objet .info_objet"), function (info) {
-      var o = caracsObjet(info);
-      if (!o.genre || vus[o.id]) return;
-      vus[o.id] = true;
-      (r[o.genre] = r[o.genre] || []).push(o);
-    });
-    return r;
-  }
-  function nombreFr(v) { return (Math.round(v * 10) / 10).toLocaleString("fr-FR"); }
-  function signeFr(v) { return (v > 0 ? "+" : "−") + nombreFr(Math.abs(v)); }
-  // Les écarts d'un objet face à un objet porté : ▲ mieux, ▼ moins bien (une caractéristique négative compte en moins)
-  function ecartsObjet(o, p) {
-    var l = [];
-    if (o.degats !== null || p.degats !== null) l.push(["Dégâts", (o.degats || 0) - (p.degats || 0)]);
-    Object.keys(o.stats).concat(Object.keys(p.stats)).filter(function (k, i, t) { return t.indexOf(k) === i; }).forEach(function (k) { l.push([k, (o.stats[k] || 0) - (p.stats[k] || 0)]); });
-    return l;
-  }
-  // Les lignes du tableau : [icône du jeu (n° d'arm_icone) ou 0, nom, valeur de l'objet, la tienne, écart affiché, signe]
-  function lignesComparaison(o, p) {
-    var l = [], vu = Object.create(null);
-    o.armes.concat(p.armes).forEach(function (a) {
-      var cle = a.sorte === "autre" ? "autre" + a.n : a.sorte;
-      if (vu[cle]) return;
-      vu[cle] = true;
-      var trouve = function (x) { return x.armes.filter(function (b) { return (b.sorte === "autre" ? "autre" + b.n : b.sorte) === cle; })[0]; }, ao = trouve(o), ap = trouve(p);
-      if (a.sorte === "degats") {
-        var t = function (b) { return b ? nombreFr(b.min) + "–" + nombreFr(b.max) : "—"; }, dm = ao && ap ? ao.min - ap.min : 0, dx = ao && ap ? ao.max - ap.max : 0, dmoy = (o.degats || 0) - (p.degats || 0);
-        l.push([a.n, NOMS_ARME.degats, t(ao), t(ap), ao && ap ? (dm || dx ? signeFr(dm) + " / " + signeFr(dx) : "=") : "", dmoy]);
-        if (ao && ap && dmoy) l.push([0, "moyenne", nombreFr(o.degats), nombreFr(p.degats), signeFr(dmoy), dmoy]);
-      } else {
-        var vo = ao ? ao.v : 0, vp = ap ? ap.v : 0;
-        l.push([a.n, NOMS_ARME[a.sorte], ao ? nombreFr(vo) : "—", ap ? nombreFr(vp) : "—", vo !== vp ? signeFr(vo - vp) : "=", vo - vp]);
-      }
-    });
-    if (o.etatMax !== null && p.etatMax !== null) l.push([0, "État max.", nombreFr(o.etatMax), nombreFr(p.etatMax), o.etatMax !== p.etatMax ? signeFr(o.etatMax - p.etatMax) : "=", o.etatMax - p.etatMax]);
-    Object.keys(o.stats).concat(Object.keys(p.stats)).filter(function (k, i, t) { return t.indexOf(k) === i; }).forEach(function (k) {
-      var a = o.stats[k] || 0, b = p.stats[k] || 0;
-      l.push([0, k, a ? signeFr(a) : "—", b ? signeFr(b) : "—", a !== b ? signeFr(a - b) : "=", a - b]);
-    });
-    return l;
-  }
-  // Tes compétences, lues dans ta fiche (la valeur du jeu, sans le plafond)
-  function mesCompetences() {
-    var r = Object.create(null);
-    Array.prototype.forEach.call(document.querySelectorAll("#statistiques li"), function (li) {
-      var s = li.querySelector("[class*='_entier']"), n = s && (s.className.match(/stat_(\d)_entier/) || [])[1];
-      if (!n || !NOMS_STATS[n]) return;
-      var info = li.querySelector(".infostats") || document.querySelector(".infos_desc_" + n + " .infostats"), m = info && info.textContent.match(/([\d.,]+)\s*\//);
-      var v = m ? nombreLu(m[1]) : nombreLu(s.textContent + "." + ((li.querySelector("[class*='_decimal']") || {}).textContent || "0").replace(/\D/g, ""));
-      if (Number.isFinite(v)) r[cleNom(NOMS_STATS[n])] = v;
-    });
-    return r;
-  }
-  function majComparaisons() {
-    var cases = document.querySelectorAll("#zone_conteneurs_displayed .case_objet .info_objet, #interface_achat .case_objet .info_objet");
-    if (!cases.length && !document.querySelector(".dcc-compare")) return;
-    var portes = pupitre() ? objetsPortes() : null, comps = pupitre() ? mesCompetences() : null;
-    Array.prototype.forEach.call(cases, function (info) {
-      var o = caracsObjet(info), face = portes && o.genre ? (portes[o.genre] || []).filter(function (p) { return p.id !== o.id; }).slice(0, 2) : [];
-      var req = comps ? o.prerequis.filter(function (r) { return cleNom(r.comp) in comps; }) : [];
-      var bloc = info.querySelector(":scope > .dcc-compare");
-      var sig = face.map(function (p) { return p.id + ":" + p.etat; }).join(",") + "|" + o.id + "|" + req.map(function (r) { return Math.floor(comps[cleNom(r.comp)]); }).join(",") + "|" + o.prerequis.map(function (r) { return r.v + r.comp; }).join(",") + "|" + o.armes.length;
-      if (!face.length && !req.length) { if (bloc) bloc.remove(); info.removeAttribute("data-dcc-cmp"); return; }
-      if (bloc && info.getAttribute("data-dcc-cmp") === sig) return;
-      info.setAttribute("data-dcc-cmp", sig);
-      if (bloc) bloc.remove();
-      bloc = el("div", "dcc-compare");
-      face.forEach(function (p) {
-        bloc.appendChild(el("b", null, "Face à " + p.nom + (p.casse ? " (cassé)" : p.etat !== null && p.etat < 25 ? " (à " + p.etat + " %)" : "")));
-        var g = el("div", "dcc-cmp-grille");
-        g.append(el("span", "dcc-cmp-t"), el("span", "dcc-cmp-t", "celui-ci"), el("span", "dcc-cmp-t", "le tien"), el("span", "dcc-cmp-t"));
-        lignesComparaison(o, p).forEach(function (x) {
-          var nom = el("span", "dcc-cmp-nom");
-          if (x[0]) nom.appendChild(el("i", "dcc-cmp-ic arm_icone_" + x[0]));
-          if (x[1]) nom.appendChild(document.createTextNode(x[1]));
-          var ec = el("span", x[4] === "=" ? "dcc-cmp-egal" : x[5] > 0 ? "dcc-cmp-plus" : x[5] < 0 ? "dcc-cmp-moins" : "dcc-cmp-egal", x[4] === "=" || !x[4] ? x[4] : (x[5] > 0 ? "▲ " : x[5] < 0 ? "▼ " : "") + x[4]);
-          g.append(nom, el("span", "dcc-cmp-v", x[2]), el("span", "dcc-cmp-v dcc-cmp-tien", x[3]), ec);
-        });
-        bloc.appendChild(g);
-      });
-      if (req.length) {
-        var lr = el("div", "dcc-cmp-req");
-        lr.appendChild(el("b", null, "Pré-requis"));
-        req.forEach(function (r) {
-          var toi = comps[cleNom(r.comp)], ok = toi >= r.v;
-          lr.appendChild(el("span", ok ? "dcc-cmp-plus" : "dcc-cmp-moins", (ok ? "✓ " : "✗ ") + r.comp + " " + r.v + " · toi " + nombreFr(Math.floor(toi * 10) / 10) + (ok ? "" : " (il manque " + nombreFr(Math.ceil((r.v - toi) * 10) / 10) + ")")));
-        });
-        bloc.appendChild(lr);
-      }
-      info.appendChild(bloc);
-    });
+      degats: d ? (d.min + d.max) / 2 : null, armes: armes, stats: stats, casse: casse, etat: Number.isFinite(pv) && mx > 0 ? Math.round(pv / mx * 100) : null, etatMax: mx > 0 ? mx : null  };
   }
   // ---------- Sacs ouverts : chercher, montrer une famille (planche « Inventaire », allégée) ----------
   // En tête de chaque sac, un champ et des puces ; les objets qui ne correspondent pas sont estompés, jamais retirés ni
@@ -13074,7 +13180,7 @@
   }
   // La barre d'actions de la maquette : l'action en cours dessinée en tête de la barre (sa place relue ici), les outils au bout.
   // Seulement quand la barre se voit (hors combat) ; sinon l'action en cours reste dans la fiche.
-  var outilsBarre = null, miniMoi = null, magVisite = magasin("visiteMaquette"), visite = null;
+  var outilsBarre = null, barreSansBouton = false, miniMoi = null, magVisite = magasin("visiteMaquette"), visite = null;
   var GESTES_VISITE = [["Ctrl K", "la palette : tout DC Confort, et « aller à » un bouton du jeu"], ["Ctrl + point", "En scène : carte et chat, au calme"],
     ["Alt + flèches", "déplacer une fenêtre du jeu ; glissée au bord droit, elle s'y range"], ["Courrier", "chaque conversation dans sa fenêtre : Ctrl+Entrée envoie, la loupe cherche"],
     ["Réglages", "Apparence : la Maquette, ou le jeu d'origine"]];
@@ -13139,23 +13245,21 @@
       var v = Math.round(p[1]) + "px";
       if (racine.style.getPropertyValue(p[0]) !== v) racine.style.setProperty(p[0], v);
     });
-    if (!outilsBarre || !outilsBarre.isConnected) {
+    if (!barreSansBouton && (!outilsBarre || !outilsBarre.isConnected)) {
       outilsBarre = el("div", "dcc-barre-outils");
       outilsBarre.setAttribute("role", "toolbar");
       outilsBarre.setAttribute("aria-label", "DC Confort");
-      [["commande", "Palette de DC Confort (Ctrl K)", function () { ouvrirPalette(true); }], ["colonnes", "Focus : la carte et le chat seuls", basculerFocus],
-        ["curseurs", "Réglages de DC Confort", function () { ouvrirPanneau(true); }]].forEach(function (d) {
+      [].forEach(function (d) {
         var b = k(el("button", "dcc-barre-" + d[0]), "icone");
         b.type = "button"; b.title = d[1]; b.setAttribute("aria-label", d[1]);
         b.appendChild(icone(ICONES[d[0]]));
         b.addEventListener("click", d[2]);
         outilsBarre.appendChild(b);
       });
-      document.body.appendChild(outilsBarre);
+      // (aucun bouton dans l'édition forum : la barre n'est pas recréée à chaque appel)
+      if (outilsBarre.children.length) document.body.appendChild(outilsBarre); else { outilsBarre = null; barreSansBouton = true; }
     }
     majMiniMoi();
-    var bf = outilsBarre.querySelector(".dcc-barre-colonnes"), pf = String(!!reglages.focus);
-    if (bf.getAttribute("aria-pressed") !== pf) bf.setAttribute("aria-pressed", pf);
   }
 
   // Le décor : le jeu marque le fond du lieu (div.fondMainPage.displayed, identifiant fondVille1…, fondMaison…). DC Confort
@@ -13225,13 +13329,13 @@
       var cv = document.createElement("canvas"); cv.width = 480; cv.height = 270;
       hoteDecor.appendChild(cv);
       document.body.appendChild(hoteDecor);
+      majHeure();
     }
     if (scene !== sceneDecor) {
       if (sceneDecor && moteursDecor[sceneDecor]) moteursDecor[sceneDecor].arreter();
       sceneDecor = scene; etatDecor = "";
-      var d = donnees.scenes[scene];
-      if (!moteursDecor[scene]) moteursDecor[scene] = moteur.creer(hoteDecor.firstChild, { plaque: d.image, palette: donnees.palette, effets: d.effets, graine: d.graine, boucle: 96, ips: 12,
-        pret: function () { if (sceneDecor === scene) { etatDecor = ""; majAnimDecor(); } } });
+      // (0.150.0) Le PNG animé déjà construit pour ce lieu, gardé d'une page à l'autre : posé directement, sans moteur ni premier tour
+      if (!animsDecor[scene]) chargerFondGarde(scene);
     }
     if (racine.getAttribute("data-dcc-fond") !== scene) racine.setAttribute("data-dcc-fond", scene);
     majAnimDecor();
@@ -13241,6 +13345,105 @@
   // plus de script au repos, et le moteur rend la mémoire de ses images. Quatre lieux gardés au plus (100 à 650 Ko chacun).
   // S'il ne peut pas être construit ou lu, la toile continue comme avant
   var animsDecor = Object.create(null), ordreAnims = [];
+  // Le moteur d'un lieu, créé quand il faut vraiment calculer ou figer une image (jamais si le PNG animé gardé suffit)
+  function moteurDecor(scene) {
+    if (moteursDecor[scene]) return moteursDecor[scene];
+    var cv = document.querySelector("body > .dcc-decor > canvas"), donnees = window.DCC_FONDS, d = donnees && donnees.scenes[scene];
+    if (!cv || !d) return null;
+    return moteursDecor[scene] = window.DCC_FOND_ANIME.creer(cv, { plaque: d.image, palette: donnees.palette, effets: d.effets, graine: d.graine, boucle: 96, ips: 12,
+      pret: function () { if (sceneDecor === scene) { etatDecor = ""; majAnimDecor(); } } });
+  }
+  // (0.150.0) Le PNG animé gardé d'une page à l'autre, dans l'IndexedDB du site (base « dc-confort-fonds », un magasin) et non dans
+  // GM_setValue : Tampermonkey relit toutes ses valeurs à chaque page, même sur le forum ; IndexedDB ne lit qu'à la demande.
+  // Clé = version du script + lieu ; quatre lieux au plus (le plus récent d'abord, la liste est dans la clé « index ») ; un
+  // changement de version vide tout le magasin. Sans IndexedDB : pas de cache, aucune erreur, la toile calcule comme avant.
+  var FONDS_GARDES_MAX = 4, baseFonds = null;
+  function cleFondGarde(scene) { return VERSION + "|" + scene; }
+  // Ouvre la base une fois (promesse de la base, ou de null) ; à la première ouverture, vide ce qui date d'une autre version
+  function ouvrirBaseFonds() {
+    if (baseFonds) return baseFonds;
+    baseFonds = new Promise(function (ok) {
+      try {
+        var rq = window.indexedDB.open("dc-confort-fonds", 1);
+        rq.onupgradeneeded = function () { rq.result.createObjectStore("fonds"); };
+        rq.onerror = rq.onblocked = function () { ok(null); };
+        rq.onsuccess = function () {
+          var base = rq.result;
+          try {
+            var st = base.transaction("fonds", "readwrite").objectStore("fonds"), g = st.get("index");
+            g.onsuccess = function () { var i = g.result; if (i && i.v !== VERSION) st.clear(); ok(base); };
+            g.onerror = function () { ok(null); };
+          } catch (e) { ok(null); }
+        };
+      } catch (e) { ok(null); }
+    });
+    return baseFonds;
+  }
+  // (0.150.0) Les clés GM « fond-<version>-<lieu> » et « fondsGardes » de la première mouture : vidées une fois
+  (function () {
+    var m = magasin("fondsGardes"), i = m.lire();
+    if (!i || typeof i !== "object" || !Array.isArray(i.lieux)) return;
+    i.lieux.forEach(function (l) { if (typeof l === "string") magasin("fond-" + i.v + "-" + l).ecrire(""); });
+    m.ecrire("");
+  })();
+  function chargerFondGarde(scene) {
+    if (!window.indexedDB) return;
+    var a = animsDecor[scene] = { img: null, charge: true };
+    var perdu = function () { if (animsDecor[scene] === a) delete animsDecor[scene]; retirerFondGarde(scene); majAnimDecor(); };
+    ouvrirBaseFonds().then(function (base) {
+      if (!base) { if (animsDecor[scene] === a) delete animsDecor[scene]; majAnimDecor(); return; }
+      var url = null;
+      try {
+        var g = base.transaction("fonds", "readonly").objectStore("fonds").get(cleFondGarde(scene));
+        g.onsuccess = function () { suite(g.result); }; g.onerror = function () { suite(null); };
+      } catch (e) { suite(null); return; }
+      function suite(v) {
+        url = v;
+        // Seulement ce que ce script a écrit : un PNG en base 64
+        if (typeof url !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(url)) {
+          if (url == null) { if (animsDecor[scene] === a) delete animsDecor[scene]; majAnimDecor(); } else perdu();
+          return;
+        }
+        var img = new Image(); img.alt = ""; img.decoding = "async"; img.src = url;
+        (img.decode ? img.decode() : Promise.resolve()).then(function () {
+          if (animsDecor[scene] !== a) return;
+          a.img = img; a.charge = false;
+          if (ordreAnims.indexOf(scene) < 0) ordreAnims.unshift(scene);
+          majAnimDecor();
+        }, perdu);
+      }
+    });
+  }
+  // Une opération d'écriture sur le magasin, sans erreur si la base manque
+  function ecrireFonds(f) {
+    if (!window.indexedDB) return;
+    ouvrirBaseFonds().then(function (base) { if (!base) return; try { f(base.transaction("fonds", "readwrite").objectStore("fonds")); } catch (e) { /* base fermée : tant pis */ } });
+  }
+  function garderFond(scene, url) {
+    ecrireFonds(function (st) {
+      var g = st.get("index");
+      g.onsuccess = function () {
+        var i = g.result, lieux = i && i.v === VERSION && Array.isArray(i.lieux) ? i.lieux.slice() : [], k = lieux.indexOf(scene);
+        if (k >= 0) lieux.splice(k, 1);
+        lieux.unshift(scene);
+        lieux.splice(FONDS_GARDES_MAX).forEach(function (l) { st.delete(cleFondGarde(l)); });
+        st.put(url, cleFondGarde(scene));
+        st.put({ v: VERSION, lieux: lieux }, "index");
+      };
+    });
+  }
+  // Un PNG qui ne se lit pas : sa valeur et sa place dans l'index partent
+  function retirerFondGarde(scene) {
+    ecrireFonds(function (st) {
+      st.delete(cleFondGarde(scene));
+      var g = st.get("index");
+      g.onsuccess = function () {
+        var i = g.result, k = i && Array.isArray(i.lieux) ? i.lieux.indexOf(scene) : -1;
+        if (k < 0) return;
+        i.lieux.splice(k, 1); st.put(i, "index");
+      };
+    });
+  }
   function poserAnimDecor(a) {
     var hote = document.querySelector("body > .dcc-decor"); if (!hote) return;
     var img = hote.querySelector(":scope > img");
@@ -13263,6 +13466,7 @@
     m.animation(function (url) {
       if (!url) { a.echec = true; return; }
       var img = new Image(); img.alt = ""; img.decoding = "async"; img.src = url;
+      garderFond(scene, url);
       (img.decode ? img.decode() : Promise.resolve()).then(function () {
         a.img = img;
         ordreAnims = ordreAnims.filter(function (s) { return s !== scene; }); ordreAnims.unshift(scene);
@@ -13273,13 +13477,16 @@
     });
   }
   function majAnimDecor() {
-    // Le moteur lit encore son image : son rappel « pret » relancera
-    var m = sceneDecor && moteursDecor[sceneDecor]; if (!m || !m.estPret()) return;
+    if (!sceneDecor) return;
     var a = animsDecor[sceneDecor];
+    // Le PNG gardé se lit encore : rien ne se calcule en attendant (s'il ne se lit pas, la toile reprend comme avant)
+    if (a && a.charge) return;
     var voulu = mouvementPermis() && !document.hidden ? (a && a.img ? "png" : "joue") : "fixe";
     if (voulu === etatDecor) return;
+    if (voulu === "png") { etatDecor = voulu; if (moteursDecor[sceneDecor]) { moteursDecor[sceneDecor].arreter(); if (moteursDecor[sceneDecor].oublier) moteursDecor[sceneDecor].oublier(); } poserAnimDecor(a); return; }
+    // Le moteur lit encore son image : son rappel « pret » relancera
+    var m = moteurDecor(sceneDecor); if (!m || !m.estPret()) return;
     etatDecor = voulu;
-    if (voulu === "png") { m.arreter(); poserAnimDecor(a); return; }
     poserAnimDecor(null);
     if (voulu === "joue") { m.jouer(); demanderAnimDecor(sceneDecor, m); } else m.figer();
   }
@@ -13466,7 +13673,8 @@
       if ((c.getAttribute("data-dcc-picto") || "") !== pi) { if (pi) c.setAttribute("data-dcc-picto", pi); else c.removeAttribute("data-dcc-picto"); }
       var n = pupitre() ? nomAction(c) : "";
       if ((c.getAttribute("data-dcc-nom") || "") !== n) {
-        if (n) { c.setAttribute("data-dcc-nom", n); c.setAttribute("data-dcc-lib", n.replace(/ +/g, "\n")); } else { c.removeAttribute("data-dcc-nom"); c.removeAttribute("data-dcc-lib"); }
+        // aria-label : à 1366 (petite échelle, barre en icônes) le libellé disparaît de l'écran, le nom reste pour les lecteurs d'écran
+        if (n) { c.setAttribute("data-dcc-nom", n); c.setAttribute("data-dcc-lib", n.replace(/ +/g, "\n")); c.setAttribute("aria-label", n); } else { c.removeAttribute("data-dcc-nom"); c.removeAttribute("data-dcc-lib"); c.removeAttribute("aria-label"); }
       }
       var court = n ? nomCourtAction(n) : "";
       if ((c.getAttribute("data-dcc-court") || "") !== court) { if (court) c.setAttribute("data-dcc-court", court); else c.removeAttribute("data-dcc-court"); }
@@ -13848,7 +14056,7 @@
   // Une fenêtre lâchée après un déplacement (ou un sac refermé d'un clic) : les puces et le rail se replacent
   // Seulement si l'appui ou le relâché touche une fenêtre du jeu ou la colonne des sacs : un clic dans le chat ou sur la
   // carte ne refait plus les puces ni la liste des présents (lot D, 15/11/2026)
-  var apresLacher = 0, appuiFenetre = false, ZONES_FENETRES = "#zone_dataBox, .dataBox, #zone_gauche, #zone_inventaire, #zone_conteneurs_displayed";
+  var apresLacher = 0, appuiFenetre = false, ZONES_FENETRES = "#zone_dataBox, .dataBox, #zone_gauche, #zone_inventaire, #zone_conteneurs_displayed, #zone_messagerie";
   function dansFenetres(t) { return !!(t && t.closest && t.closest(ZONES_FENETRES)); }
   document.addEventListener("mousedown", function (e) { appuiFenetre = dansFenetres(e.target); }, { capture: true, passive: true });
   document.addEventListener("mouseup", function (e) {
@@ -13856,7 +14064,10 @@
     appuiFenetre = false;
     if (!concerne || !pupitre()) return;
     clearTimeout(apresLacher);
-    apresLacher = setTimeout(function () { etape("filtres du chat", majFiltresChat); etape("presents", majPresents); }, 60);
+    var replacer = function () { etape("filtres du chat", majFiltresChat); etape("presents", majPresents); };
+    apresLacher = setTimeout(replacer, 60);
+    // (la liste du Courrier s'ouvre en glissant : une seconde lecture quand elle est posée)
+    if (e.target.closest && e.target.closest("#zone_messagerie")) setTimeout(replacer, 450);
   }, { passive: true });
   // La carte-portrait d'un nom du chat : avatar, relation (carnet), état et présence sur la carte, dernière réplique
   // et nombre de répliques des six dernières heures (historique local). Rien n'est cliqué : le lien du jeu reste le tien.
@@ -13986,32 +14197,30 @@
     setTimeout(function () { cible.classList.remove("dcc-repere"); }, 2600);
   }
   function entreesPalette() {
-    var l = [], f = function (g, t, a, faire) { l.push({ g: g, t: t, a: a || "", faire: faire }); };
-    f("DC Confort", "Réglages de DC Confort", "Alt+Maj+C", function () { ouvrirPanneau(true); });
-    f("DC Confort", "Historique du chat", "7 jours, recherche", function () { ouvrirHistorique(true); });
+    var l = [], f = function (g, t, a, faire, mots) { l.push({ g: g, t: t, a: a || "", faire: faire, m: mots || "" }); };
+    // Le dernier argument de f : des mots qu'on tape pour la trouver, sans qu'ils s'affichent (18/12/2026)
+    f("DC Confort", "Réglages de DC Confort", "Alt+Maj+C", function () { ouvrirPanneau(true); }, "son sons volume bruit notification");
+    if (TICKET.historique) f("DC Confort", "Historique du chat", "7 jours, recherche", function () { ouvrirHistorique(true); });
     f("Aide", "Raccourcis clavier", "palette, fenêtres, chat, réglages", ouvrirTouches);
-    f("Aide", "Points à vérifier en jeu", resteRecette() ? resteRecette() + " pas encore vus, version par version" : "tout a été vu", ouvrirRecette);
     f("Courrier", alertesBureau ? "Couper les alertes sur le bureau" : "Alertes sur le bureau", alertesBureau ? "messages et mentions, onglet caché" : "un message ou ton nom cité, quand l'onglet du jeu est caché", basculerAlertes);
     f("Notifications", npd ? "Fin de « Ne pas déranger »" : "Ne pas déranger", npd ? "notifications et sons ordinaires" : "notifications rangées sans son, sauf combat ; sons qui te concernent seuls", basculerNPD);
     var deckOuvert = Array.prototype.filter.call(document.querySelectorAll("#zone_dataBox > [id^='db_deck_']"), visible)[0];
     if (deckOuvert && !racine.classList.contains("dcc-cede-deck")) f("Aide", "Aide-mémoire du deck", "68 commandes du cours AADSS, par nature", function () { if (!deckOuvert.querySelector(".dcc-deck-aide")) basculerAideDeck(deckOuvert); });
     f("DC Confort", "Notifications récentes", historique.length + " gardées", function () { ouvrirNotifs(true); });
-    f("DC Confort", "Combats récents", combats.length + " gardés, avec leur bilan", function () { combatsOuverts = true; ouvrirPanneau(true); });
+    if (TICKET.combat) f("DC Confort", "Combats récents", combats.length + " gardés, avec leur bilan", function () { combatsOuverts = true; ouvrirPanneau(true); });
     // Lot V2 : le journal des fouilles (30 jours, chiffres) ; pas de raccourci à lui (Alt+J est celui de [DCX] Fouille)
-    f("DC Confort", "Fouilles", fouilles.length ? fouilles.length + " sur 30 jours, avec les objets trouvés" : "aucune gardée pour l'instant", function () { fouillesOuvertes = true; ouvrirPanneau(true); });
+    if (TICKET.fouille) f("DC Confort", "Fouilles", fouilles.length ? fouilles.length + " sur 30 jours, avec les objets trouvés" : "aucune gardée pour l'instant", function () { fouillesOuvertes = true; ouvrirPanneau(true); });
     f("Copier", "Copier le chat affiché", "les lignes visibles, avec l'heure", copierChatAffiche);
-    if ((enCombat && Object.keys(coupsLus).length) || combats.length) f("Copier", "Copier le bilan du combat", enCombat ? "le combat en cours" : "le dernier combat", copierBilanCombat);
+    if (TICKET.combat && ((enCombat && Object.keys(coupsLus).length) || combats.length)) f("Copier", "Copier le bilan du combat", enCombat ? "le combat en cours" : "le dernier combat", copierBilanCombat);
     if (document.querySelector("#zone_dataBox > [id^='db_message_']")) f("Copier", "Copier la conversation ouverte", "le fil et le message ouvert", copierConversation);
     if (fenetresImDepliees().length > 1) f("Courrier", "Ranger les conversations côte à côte", fenetresImDepliees().length + " fenêtres ouvertes, en colonnes de même taille", rangerIm);
-    if (document.querySelector("#combat_carte .icon_perso")) f("Copier", "Diagnostic de la carte de combat", "si les avatars ne se voient pas", diagCarteCombat);
-    if (document.getElementById("liste_messages")) f("Copier", "Diagnostic de la liste des conversations", "si les anciennes ne se chargent pas (sans titre ni nom)", diagListeMessages);
     f("Réglages", "Exporter mes réglages et le Courrier", "réglages, modèles, fil, épingles, archives, brouillons : dans le presse-papiers", exporterReglages);
     f("Réglages", "Importer des réglages", "coller un export", function () { ouvrirPalette(true, false, true); });
     var avantImp = magAvantImport.lire();
     if (avantImp && typeof avantImp.texte === "string" && Number.isFinite(avantImp.t)) f("Réglages", "Annuler le dernier import", "remettre les réglages et le Courrier d'avant l'import du " + new Date(avantImp.t).toLocaleDateString("fr-FR"), annulerImport);
+    f("Apparence", apparence() === "origine" ? "Apparence Maquette" : "Apparence du jeu d'origine", apparence() === "origine" ? "colonnes, carte cadrée, Courrier en fenêtre" : "l'écran du jeu tel quel",
+      function () { choisirApparence(apparence() === "origine" ? "maquette" : "origine"); });
     if (pupitre()) {
-      f("Apparence", apparence() === "origine" ? "Apparence Maquette" : "Apparence du jeu d'origine", apparence() === "origine" ? "colonnes, carte cadrée, Courrier en fenêtre" : "l'écran du jeu tel quel",
-        function () { choisirApparence(apparence() === "origine" ? "maquette" : "origine"); });
       if (racine.classList.contains("dcc-maquette")) f("Maquette", "Revoir la visite de la Maquette", "les cinq gestes", function () { majVisite(true); });
       if (racine.classList.contains("dcc-maquette")) f("Maquette", reglages.focus ? "Couper le Focus" : "Mode Focus", reglages.focus ? "les trois colonnes" : "la carte et le chat seuls", basculerFocus);
       f("Maquette", enScene() ? "Fin de scène" : "En scène", enScene() ? "tes réglages d'avant reviennent (Ctrl + point)" : "Focus, Ne pas déranger et les noms de tous, d'un geste (Ctrl + point)", basculerScene);
@@ -14043,7 +14252,7 @@
     });
     var aller = function (t, cible, a) { if (cible && visible(cible)) f("Aller à", t, a, function () { reperer(cible); }); };
     var q = function (s) { return document.querySelector(s); };
-    aller("Messages", q("#display_messagerie"), "liste des conversations");
+    if (visible(q("#display_messagerie"))) f("Aller à", "Messages", "liste des conversations", function () { reperer(q("#display_messagerie")); }, "courrier lire lecture");
     aller("Nouveau message", q("#new_messagerie"));
     aller("Contacts", q("#display_contacts"));
     aller("Adresses", q("#display_adresses"));
@@ -14079,7 +14288,7 @@
   function filtrerPalette() {
     var champ = palOmbre.querySelector("input"), ul = palOmbre.querySelector("ul"), mots = sansAccents(champ.value).split(/\s+/).filter(Boolean);
     var tout = palEntrees || (palEntrees = entreesPalette());
-    palListe = tout.filter(function (x) { var s = sansAccents(x.g + " " + x.t + " " + x.a); return mots.every(function (m) { return s.indexOf(m) >= 0; }); });
+    palListe = tout.filter(function (x) { var s = sansAccents(x.g + " " + x.t + " " + x.a + " " + (x.m || "")); return mots.every(function (m) { return s.indexOf(m) >= 0; }); });
     palSel = Math.min(palSel, Math.max(0, palListe.length - 1));
     ul.textContent = "";
     if (!palListe.length) { ul.appendChild(el("li", "vide", "Rien ne correspond.")); champ.removeAttribute("aria-activedescendant"); return; }
@@ -14201,170 +14410,6 @@
     carte.append(dl, fermer);
     ficheTouches.appendChild(carte);
     document.body.appendChild(ficheTouches);
-    fermer.focus();
-  }
-  // ---------- La recette en jeu (lot C, 16/11/2026 ; palette, « Points à vérifier en jeu ») ----------
-  // Ce qui a été publié sans avoir été vu en jeu, version par version. Pour chaque point : « vu, c'est bon » ou « ça cloche » ;
-  // « Copier le compte rendu » en fait un texte à coller. Rien n'est testé à ta place et rien ne paraît hors de cette fiche.
-  // Un point reste tant qu'il n'est pas retiré de cette liste par une version suivante ; ses réponses sont gardées par numéro.
-  var RECETTE = [
-    ["0.149.0", "Lire vite, réplique affichée tout de suite", [
-      ["149-lire", "Courrier : dans une longue conversation, clique « Lire le plus récent » plusieurs fois de suite sans bouger la souris : le bouton reste sous le curseur, chaque clic lit un message"],
-      ["149-clavier", "Courrier : Alt+↑ dans la fenêtre lit le message suivant en remontant (une lecture par appui, rien si tu tiens la touche) ; Entrée sur le bouton « Lire » fait de même et le focus y reste"],
-      ["149-chat", "Chat (Pupitre) : ta réplique s'affiche « Envoi… » au-dessus du champ dès Entrée et s'efface quand ta ligne arrive ; coupe le réseau : après 8 s, « Pas encore dans le chat » et « Remettre mon texte »"]]],
-    ["0.146.0", "Fond animé sans script (lot P)", [
-      ["146-fond", "Maquette, réglage Mouvement « Discret » ou « Expressif » : le fond du lieu s’anime comme avant ; au bout d’une quinzaine de secondes il passe au PNG animé sans saut visible (mêmes images, même rythme) ; en changeant de lieu puis en revenant, il reprend tout de suite"],
-      ["146-fige", "Mouvement « Aucun », combat ou onglet caché : le fond s’immobilise comme avant, et repart au retour"]]],
-    ["0.145.0", "Noms longs (lot N)", [
-      ["145-emploi", "Registre : un emploi long (entreprise et poste) tient sur 3 lignes au plus, finies par « … » ; le logement et les quêtes restent à l'écran ; au survol de la ligne, une bulle donne l'entreprise et le poste en entier"],
-      ["145-lieu", "Plaque du lieu (sous la carte) : l'adresse ne s'écrit plus sur la description, elle se range à droite sur une ligne ; trop longue, elle finit par « … » et se lit en entier au survol"],
-      ["145-titre", "Fiche : ton titre tient sur 2 lignes au plus ; un mot très long dans le chat se coupe au bord au lieu de dépasser"]]],
-    ["0.143.1", "Skwik : le menu Paramètres reste fermé", [
-      ["1431-survol", "Skwik : le pointeur sur « Skwik » ou sur la cloche n'ouvre plus le menu Paramètres du jeu par-dessus le panneau ; le survol du mot « Paramètres » l'ouvre toujours"]]],
-    ["0.143.0", "Skwik : lire, médias, notifications (lots K5 + K6 + K7)", [
-      ["143-fil", "Skwik : chaque skwik tient sur une ligne d'auteur (nom, @pseudo, heure ; le numéro au survol de l'heure), texte plus grand, avatars de 40 px ; sous le texte, réponses, répondre, citer, j'aime alignés avec leur chiffre (le cœur rose quand tu as aimé)"],
-      ["143-menu", "Skwik : « ⋯ » à droite du nom ouvre Modifier, Supprimer…, Voir sur le forum, Son EDC ; un clic ailleurs ou Échap le ferme"],
-      ["143-reponses", "Skwik : un skwik à plus de deux réponses montre la première (et les nouvelles), puis « Voir les N autres réponses »"],
-      ["143-saisie", "Skwik : la saisie reste sur une ligne ; au clic, « En tant que Mira », l'anneau qui se remplit (ambre près de 400), « @nom pour mentionner · Ctrl+Entrée publie », et l'aperçu des liens collés (« Image · i.imgur.com »)"],
-      ["143-entete", "Skwik : en-tête en icônes (réglages, plier, fermer) et « Notifications » ; dans les notifications, « ← Fil » pour revenir, Tout / Mentions, une icône par sorte, les j'aime sur un même skwik groupés (« Kessel, Mira et 2 autres ont aimé »)"],
-      ["143-nouveaux", "Skwik : descends dans le fil ; quand de nouveaux skwiks arrivent au-dessus, « ↑ 2 nouveaux skwiks » paraît en haut ; un clic remonte"],
-      ["143-medias", "Skwik : une image a sa place avant d'arriver (coins arrondis, deux côte à côte) ; celle d'un autre site reste voilée, « L'afficher contacte … » ; une vidéo est une carte sombre avec un rond lecture et « Vidéo · youtube.com »"],
-      ["143-lecteur", "Skwik : une vidéo lancée joue en haut du fil, « En lecture · site », trois barres et « Arrêter » ; sa carte dit « En lecture en haut du fil » ; panneau fermé, « Skwik » au bandeau garde les trois barres"],
-      ["143-bulle", "Skwik : panneau fermé, quand on te mentionne, une bulle « Skwik · 1 mention » sous « Skwik » pendant 6 s avec le pépiement ; son clic allume « Skwik » ; rien de tout cela en scène, en combat ni en Ne pas déranger (la cloche garde tout)"],
-      ["143-cloche", "Skwik : les nouveaux skwiks des autres font une seule ligne dans la cloche (« Skwik : 3 nouveaux skwiks »), refaite à chaque fois, sans son ni point"]]],
-    ["0.142.0", "Skwik accueilli (lots K1 + K2)", [
-      ["142-bouton", "Skwik : avec la Maquette, son rond en bas à gauche a disparu ; « Skwik » est au bandeau, à côté de la cloche, avec le nombre de nouveautés quand son panneau est fermé ; le survol l'éclaire"],
-      ["142-panneau", "Skwik : un clic sur « Skwik » au bandeau ouvre son panneau juste dessous, aux couleurs de DC Confort (plus de cyan) ; il ne se glisse plus et ne sort jamais de l'écran ; un 2e clic le ferme"],
-      ["142-suivre", "Skwik : quand le bandeau bouge (crédits, soif qui s'allongent, fenêtre redimensionnée), le clic tombe toujours sur « Skwik »"],
-      ["142-cloche", "Skwik : quand quelqu'un te cite, « Skwik : 1 mention » entre dans la cloche avec un pépiement doux ; un clic sur la ligne ferme la cloche et allume « Skwik » au bandeau (Entrée l'ouvre) ; un j'aime ou une réponse y entre sans son"],
-      ["142-pause", "Skwik : en plongée (ou mort, en cuve), le bouton reste au bandeau, grisé, et dit pourquoi au survol ; un clic dessus n'ouvre pas le menu Paramètres"]]],
-    ["0.139.0", "Combat : pendant le tour (lot C)", [
-      ["139-presse", "Combat : à 5 s de la fin du tour sans action choisie, la jauge du tour et « Choisissez une action » passent à l'ambre, et un tic-tac sonne une fois ; rien dès qu'une action est choisie"],
-      ["139-tir", "Combat : avec une arme presque vide, la touche Tir a un bord ambre et le nombre de munitions dans son coin ; rouge avec 0 à vide"],
-      ["139-portee", "Combat : en choisissant une attaque ou un déplacement, les cases de portée du jeu restent visibles au-dessus des pions de DC Confort"],
-      ["139-action", "Combat : l'action choisie reste écrite et dessinée par le jeu (nom au-dessus, deux portraits) ; DC Confort n'y ajoute rien"]]],
-    ["0.136.0", "Scripts DCX et fouille (lots V1 et V2)", [
-      ["136-objet", "Fouille : à un « Objet trouvé ! », un bandeau en bas dit son nom (« Fouille : Barre de fer (Matériau) »), et le panneau le garde"],
-      ["136-chiffres", "Fouille : dans le panneau, « Fouilles du jour » propose Aujourd'hui / 7 jours / 30 jours, les chiffres, ce qu'on trouve le plus et les dernières"],
-      ["136-onglets", "Fouille : avec deux onglets du jeu ouverts, un résultat n'est noté qu'une fois"],
-      ["136-dcx-fouille", "Si [DCX] Fouille est installé : un seul minuteur sur la ligne d'action (le sien), le son du résultat reste celui de DC Confort"],
-      ["136-dcx-msg", "Si [DCX] Messagerie est installée en « vue DCX » : une conversation ne s'ouvre que dans sa fenêtre, jamais en double dans le Courrier"],
-      ["136-scripts", "Panneau, « Tes autres scripts » : les scripts DCX installés y sont nommés, avec ce qui leur est laissé"]]],
-    ["0.134.0", "Mouvement : d'où vient une fenêtre", [
-      ["134-origine", "Courrier : une conversation ouverte d'un clic dans la liste grandit depuis sa ligne, pas du centre"],
-      ["134-clavier", "Ctrl K : la palette ouverte au clavier s'ouvre sur place, sans glisser"],
-      ["134-reduit", "Avec « Réduire les animations » du système : plus rien ne glisse ni ne grandit, mais les fenêtres apparaissent en fondu court"]]],
-    ["0.133.0", "Signaux plus calmes, un seul signe d'attente", [
-      ["133-attente", "Courrier : en ouvrant une conversation lente, un trait fin avance sous sa ligne, puis part quand la fenêtre arrive"],
-      ["133-suite", "Courrier : en bas de la liste, un trait fin au pied pendant que la suite charge ; rien de plus à la fin du dossier"],
-      ["133-chat", "Chat : les répliques ordinaires ne s'allument plus ; seule une réplique qui te cite s'éclaire brièvement"],
-      ["133-cloche", "Notifications : la cloche ne sautille plus quand la notification s'affiche ; un vol reste jusqu'à ce que tu le fermes"],
-      ["133-envoi", "Courrier : pendant un envoi, la bulle « envoi… » seule le dit (plus « Envoi en cours… » en pied)"]]],
-    ["0.131.1", "Courrier plus rapide", [
-      ["1311-envoi", "Courrier : après « Envoyer », ta bulle reste affichée (« envoyé ») jusqu'à ce que le message apparaisse, sans disparaître entre-temps"],
-      ]],
-    ["0.131.0", "Garde-fous", [
-      ["131-poster", "Forum : un double clic sur « Poster » ne publie qu'une fois, et une ligne dit que le second n'est pas parti"],
-      ["131-code", "Forum : un long bloc [code] revient à la ligne au lieu d'élargir le message"],
-      ["131-glisser", "Réglage « Glisser une conversation » sur Bloqué : la conversation ne se déplace plus à la souris, mais s'ouvre toujours au clic"],
-      ["131-plongee", "En plongée matricielle : le chat du lieu ne sonne plus, ton nom cité si"]]],
-    ["0.129.0", "Ambiance", [
-      ["129-carton", "En entrant dans un lieu, son nom s'inscrit 2 secondes sur le bas de la carte, sans gêner"],
-      ["129-carton-rue", "En marchant dans la rue, le carton ne revient pas à chaque pas"],
-      ["129-sante", "Santé sous 25 % : un liseré rouge fixe sur le bord de la carte"],
-      ["129-plein", "Santé ou forme à 100 % : l'anneau et le chiffre sont pâles, mais lisibles"],
-      ["129-scene", "Ctrl + point : Focus, Ne pas déranger et noms de tous ; le refaire rend tes réglages"]]],
-    ["0.128.0", "Vitesse", [
-      ["128-couleur", "Une couleur choisie dans la fiche d'un nom : il la prend dans le chat"],
-      ["128-recherche", "Recherche du Courrier : les messages trouvés arrivent un court instant après ta dernière touche"]]],
-    ["0.127.0", "Fiabilité", [
-      ["127-apercu", "Chat : « *sourit* » montre la ligne « Partira ainsi » au-dessus du champ, sans rien couvrir"],
-      ["127-alt", "Alt + ← sans fenêtre du jeu choisie : la page ne revient pas en arrière"],
-      ["127-refus", "Un envoi que le jeu refuse : ta phrase d'origine revient dans le champ"]]],
-    ["0.126.0", "Sons", [
-      ["126-chat", "Une réplique dans le chat, onglet en arrière-plan : un souffle, pas une note"],
-      ["126-un", "Deux événements coup sur coup : un seul son"],
-      ["126-vol", "Au premier vol subi : le son « vol » sonne, même sous Ne pas déranger"]]],
-    ["0.125", "Courrier et carte", [
-      ["125-soin", "Icône de soin d'un pion : une croix pleine"],
-      ["125-nouveau", "« Nouveau message » : le texte remplit son cadre"],
-      ["125-stats", "Stats de l'équipement : posées sous la plaque, « détails » reste cliquable"],
-      ["125-loin", "Courrier, « Chercher plus loin » : il trouve dans les conversations plus anciennes"]]],
-    ["0.124", "Courrier et bulles", [
-      ["124-liste", "Liste du Courrier : dossier en titre, sections, « Archivées » en pied"],
-      ["124-puce", "Menu de la puce d'entête : entier, vers le bas quand il ne tient pas au-dessus"],
-      ["124-nonlus", "Dossiers : une pastille dit ceux qui ont du non lu"],
-      ["124-bulles", "Bulles de la carte : au moins 3 secondes, plus longtemps pour un texte long"],
-      ["124-noms", "Noms des pions : rangés sans retard quand les pions bougent"]]],
-    ["0.123.0", "Carte", [
-      ["123-pictos", "Pictos d'action colorés"],
-      ["123-eventail", "Une pile de pions : l'éventail au survol montre chacun"]]],
-    ["0.119 à 0.121", "Fond et fenêtres", [
-      ["121-devant", "Une fenêtre du jeu ou un sac cliqué passe devant les autres"],
-      ["119-zone", "Entrée dans une zone : pas d'à-coup, le fond animé arrive vite"],
-      ["119-frappe", "Écrire dans le chat : fluide, sans retard à la frappe"]]]];
-  var magRecette = magasin("recette"), ficheRecette = null;
-  function lireRecette() { var v = magRecette.lire(), r = Object.create(null); if (v && typeof v === "object") Object.keys(v).slice(0, 300).forEach(function (c) { if (v[c] === "ok" || v[c] === "ko") r[c] = v[c]; }); return r; }
-  function pointsRecette() { var l = []; RECETTE.forEach(function (g) { g[2].forEach(function (p) { l.push({ version: g[0], id: p[0], texte: p[1] }); }); }); return l; }
-  function resteRecette() { var e = lireRecette(); return pointsRecette().filter(function (p) { return !e[p.id]; }).length; }
-  function compteRenduRecette() {
-    var e = lireRecette(), l = ["Recette en jeu de DC Confort " + VERSION + ", le " + new Date().toLocaleDateString("fr-FR")], pas = 0;
-    [["ko", "Ça cloche"], ["ok", "Vu, c'est bon"]].forEach(function (d) {
-      var ps = pointsRecette().filter(function (p) { return e[p.id] === d[0]; });
-      if (!ps.length) return;
-      l.push("", d[1] + " (" + ps.length + ") :");
-      ps.forEach(function (p) { l.push("- " + p.version + " · " + p.texte); });
-    });
-    pas = resteRecette();
-    l.push("", pas ? "Pas encore vu : " + pas + " sur " + pointsRecette().length : "Tout a été vu.");
-    return l.join("\n");
-  }
-  function ouvrirRecette() {
-    if (ficheRecette && ficheRecette.isConnected) { ficheRecette.remove(); ficheRecette = null; return; }
-    var a = document.activeElement, retour = !a || a === document.body || a === palHote ? palRetour : a, etats = lireRecette(), total = pointsRecette().length;
-    ficheRecette = el("div", "dcc-touches dcc-recette");
-    ficheRecette.setAttribute("role", "dialog");
-    ficheRecette.setAttribute("aria-label", "Points à vérifier en jeu");
-    var carte = el("div", "dcc-touches-carte"), titre = el("h2", null, "Points à vérifier en jeu"), compte = el("span"), liste = el("div", "dcc-recette-liste"), pied = el("div", "dcc-recette-pied");
-    var copier = k(el("button", null, "Copier le compte rendu"), "s"), fermer = k(el("button", null, "Fermer"), "s fantome");
-    var majCompte = function () { var n = Object.keys(etats).filter(function (c) { return pointsRecette().some(function (p) { return p.id === c; }); }).length; compte.textContent = n + " vus sur " + total; };
-    titre.appendChild(compte);
-    RECETTE.forEach(function (g) {
-      var h = el("h3", null, "v" + g[0] + " "), ul = el("ul");
-      h.appendChild(el("span", null, "· " + g[1]));
-      g[2].forEach(function (p) {
-        var li = el("li"), ok = k(el("button", "dcc-rc-ok", "✓"), "icone s"), ko = k(el("button", "dcc-rc-ko", "✗"), "icone s");
-        var poser = function () {
-          var e = etats[p[0]] || "";
-          if (e) li.setAttribute("data-etat", e); else li.removeAttribute("data-etat");
-          ok.setAttribute("aria-pressed", String(e === "ok")); ko.setAttribute("aria-pressed", String(e === "ko"));
-        };
-        ok.type = ko.type = "button";
-        ok.title = "Vu en jeu, c'est bon"; ko.title = "Vu en jeu, ça cloche";
-        ok.setAttribute("aria-label", "Vu, c'est bon : " + p[1]); ko.setAttribute("aria-label", "Ça cloche : " + p[1]);
-        [[ok, "ok"], [ko, "ko"]].forEach(function (d) {
-          d[0].addEventListener("click", function () {
-            if (etats[p[0]] === d[1]) delete etats[p[0]]; else etats[p[0]] = d[1];
-            magRecette.ecrire(etats); poser(); majCompte();
-          });
-        });
-        li.append(el("span", null, p[1]), ok, ko);
-        poser();
-        ul.appendChild(li);
-      });
-      liste.append(h, ul);
-    });
-    copier.type = fermer.type = "button";
-    var fin = function () { if (ficheRecette) { ficheRecette.remove(); ficheRecette = null; if (retour && retour.focus && retour.isConnected) retour.focus(); } };
-    copier.addEventListener("click", function () { copierTexte(compteRenduRecette(), "Compte rendu"); });
-    fermer.addEventListener("click", fin);
-    ficheRecette.addEventListener("click", function (e) { if (e.target === ficheRecette) fin(); });
-    ["keydown", "keyup", "keypress"].forEach(function (t) { ficheRecette.addEventListener(t, function (e) { if (e.key === "Escape" && t === "keydown") fin(); e.stopPropagation(); }); });
-    pied.append(copier, fermer);
-    carte.append(titre, liste, pied);
-    ficheRecette.appendChild(carte);
-    document.body.appendChild(ficheRecette);
-    majCompte();
     fermer.focus();
   }
   // Une annonce brève en bas de l'écran (copie faite, import fait) ; lue aussi par les lecteurs d'écran
@@ -14513,7 +14558,7 @@
     appliquer();
     return "";
   }
-  function palettePermise() { return reglages.actif && reglages.niveau !== "origine"; }
+  function palettePermise() { return reglages.actif; }
   document.addEventListener("keydown", function (e) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "." && pupitre()) { e.preventDefault(); e.stopPropagation(); basculerScene(); return; }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "k" && e.key !== "K")) return;
@@ -14524,9 +14569,19 @@
   }, true);
   var boutonPalette = null;
   function majBoutonPalette() {
-    var p = document.querySelector("#bandeau li.parametres");
-    if (!pupitre() || !p) { if (boutonPalette) { boutonPalette.remove(); boutonPalette = null; } return; }
-    if (boutonPalette && boutonPalette.isConnected) return;
+    var p = document.querySelector("#bandeau li.parametres"), porte = racine.classList.contains("dcc-origine");
+    if ((!pupitre() && !porte) || !p) { if (boutonPalette) { boutonPalette.remove(); boutonPalette = null; } return; }
+    if (boutonPalette && boutonPalette.isConnected && boutonPalette.classList.contains("dcc-porte") === porte) return;
+    if (boutonPalette) boutonPalette.remove();
+    // Jeu d'origine : une seule entrée discrète, « DC Confort », qui ouvre la palette (de là, les réglages)
+    if (porte) {
+      boutonPalette = el("button", "dcc-palette-btn dcc-porte", "DC Confort");
+      boutonPalette.type = "button";
+      boutonPalette.title = "Palette de DC Confort (Ctrl K) ; Réglages : Alt+Maj+C";
+      boutonPalette.addEventListener("click", function (e) { e.stopPropagation(); ouvrirPalette(true); });
+      p.appendChild(boutonPalette);
+      return;
+    }
     boutonPalette = k(el("button", "dcc-palette-btn"), "puce");
     boutonPalette.title = "Palette de DC Confort (Ctrl K)";
     var ico = icone(ICONES.commande); ico.setAttribute("class", "dcc-ico");
@@ -14557,6 +14612,7 @@
   var SECONDES_PRESSE = 5, suiviPresse = null, presseSonnee = false;
   function affiche(sel) { var e = document.querySelector(sel); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== "none"; }
   function verifierPresse() {
+    if (!TICKET.combat) return;
     var tr = document.querySelector("#combat_header #combat_barre_text .temps_restant"), ouvert = enCombat && !!tr && getComputedStyle(tr).display !== "none";
     var sp = tr && tr.querySelector("span"), s = sp ? parseInt(sp.textContent, 10) : NaN;
     // (optimisation du 06/12/2026 : ce qui est affiché ne se lit que dans les dernières secondes ; avant, deux fois par
@@ -14574,7 +14630,7 @@
     if (ouvert && !tourOuvert && sons) sons.jouer("tour");
     if (ouvert && !tourOuvert) presseSonnee = false;
     tourOuvert = ouvert;
-    if (ouvert && !suiviPresse) suiviPresse = setInterval(verifierPresse, 500);
+    if (ouvert && TICKET.combat && !suiviPresse) suiviPresse = setInterval(verifierPresse, 500);
     verifierPresse();
     Array.prototype.forEach.call(document.querySelectorAll("#combat_turn_order .turn_unit"), function (t) {
       var im = t.querySelector("img.turn_avatar"), m = im && (im.getAttribute("title") || "").match(/\(Init:\s*(-?\d{1,4})\)/), v = m ? m[1] : "";
@@ -14688,6 +14744,7 @@
     return l;
   }
   function majJournal() {
+    if (!TICKET.combat) return;
     var zone = document.querySelector("#main_fight #combat_zone_informations");
     if (!zone) return;
     var cle = (document.getElementById("main_fight").className.match(/combat_\d+/) || [""])[0];
@@ -14798,6 +14855,7 @@
     return det;
   }
   function majBilan() {
+    if (!TICKET.combat) return;
     var inits = initiatives();
     var bulles = Array.prototype.slice.call(document.querySelectorAll("#db_combat .combat_joueur .combat_actions")).filter(function (x) { return x.querySelector(":scope > strong"); });
     var bilans = bulles.map(function (x) { return bilanDe(x.querySelector(":scope > strong").textContent.trim()); });
@@ -14842,6 +14900,7 @@
     if ((a.getAttribute("data-dcc-mun-nb") || "") !== munTir.nb) { if (munTir.etat) a.setAttribute("data-dcc-mun-nb", munTir.nb); else a.removeAttribute("data-dcc-mun-nb"); }
   }
   function majMunitions() {
+    if (!TICKET.combat) return;
     var pire = { etat: "", nb: "" };
     Array.prototype.forEach.call(document.querySelectorAll("#equipement_inventaire .case_objet.case_main_droite, #equipement_inventaire .case_objet.case_main_gauche"), function (cas) {
       var sp = cas.querySelector("[class*='balles_munitions_']"), etat = "";
@@ -14865,7 +14924,7 @@
   }
 
   // ---------- Un seul observateur pour toute la page, regroupé à chaque image ----------
-  var aFaire = false, detectionPrevue = null, chatBouge = false, arrivees = [], fichesAVoir = false, pionsAVoir = false, combatAVoir = false, munitionsAVoir = false, messagerieAVoir = false, notifsAVoir = false, terminalAVoir = false, fouilleAVoir = false, neuvoAVoir = false, fenetresAVoir = false, objetsAVoir = false, refonteAVoir = true;
+  var aFaire = false, detectionPrevue = null, chatBouge = false, arrivees = [], fichesAVoir = false, pionsAVoir = false, combatAVoir = false, munitionsAVoir = false, messagerieAVoir = false, notifsAVoir = false, terminalAVoir = false, fouilleAVoir = false, neuvoAVoir = false, fenetresAVoir = false, objetsAVoir = false, hudAVoir = false, bullesAVoir = false, refonteAVoir = true;
   // Une mutation faite seulement par nous ne relance rien : nos ajouts (dcc-…), ou un changement à l'intérieur d'un élément
   // que DC Confort a créé (le texte d'une pastille, d'un compteur, de la date)
   // Nos éléments commencent par une classe dcc- ; un élément du jeu qui porte une de nos marques (dcc-neuvo-plein…) n'en
@@ -14957,6 +15016,8 @@
       if (t.nodeType !== 1 || !t.closest || deNous(mutations[k]) || t.closest("#chatContent, #chat_preview, " + BULLES_CARTE)) continue;
       if (t.closest("#combat_zone_informations, #db_combat, #main_fight") || t.id === "zone_dataBox" || t.id === "zone_centre") combatAVoir = true;
       if (t.closest("#action_actuelle")) fouilleAVoir = true;
+      if (t.closest("#bandeau, #zone_fiche, #txt_credits")) hudAVoir = true;
+      if (t.closest("#infoBox, .infoBoxFixed, #zone_infoBox, #zone_infoBoxFixed")) bullesAVoir = true;
       if (t.closest("[class*='contenance_appareil_']") || ajoutContient(mutations[k], ".objet_type_Neuvopack")) neuvoAVoir = true;
       if (t.closest("#db_imperial_data, #db_historique_cristaux, [id^='db_deck_'], #db_portable_device, #imperial_data") || (t.id === "zone_dataBox" && mutations[k].addedNodes.length)) terminalAVoir = true;
       if (t.id === "zone_evilBox" || t.closest("#zone_evilBox, body > .evilBox, body > evilbox") || (t === document.body && Array.prototype.some.call(mutations[k].addedNodes, function (z) { return z.nodeType === 1 && z.matches(".evilBox, evilbox"); }))) notifsAVoir = true;
@@ -15017,7 +15078,9 @@
     // (l'action en cours est aussi écrite dans le cadre du Focus)
     if (fouilleAVoir) { fouilleAVoir = false; etape("fouille", majFouille); etape("focus", majMiniMoi); etape("état du personnage", verifierEtatPerso); }
     if (neuvoAVoir) { neuvoAVoir = false; etape("neuvopack", majNeuvopacks); }
-    if (objetsAVoir) { objetsAVoir = false; etape("usure", majUsure); etape("aitl", majAitlJeu); etape("comparaison", majComparaisons); etape("sacs", majOutilsSacs); }
+    if (hudAVoir) { hudAVoir = false; etape("gains", majHud); }
+    if (bullesAVoir) { bullesAVoir = false; etape("fiches d'objet", majFichesObjet); }
+    if (objetsAVoir) { objetsAVoir = false; etape("usure", majUsure); etape("aitl", majAitlJeu);  etape("sacs", majOutilsSacs); }
     // Une fenêtre arrivée du serveur (fiche d'un perso, sac) après le relâché de la souris : le rail et les puces qu'elle
     // recouvre s'effacent aussi (capture du 26/10/2026 : le rail des présents passait sur la fiche d'un personnage)
     if (fenetresAVoir) { fenetresAVoir = false; etape("fenetres", placerFenetres); etape("reduites", majReduites); if (pupitre()) { etape("presents", majPresents); etape("filtres du chat", majFiltresChat); } }
@@ -15216,10 +15279,10 @@
     lg.firstChild.appendChild(el("small", null, reglages.glisserConv ? "Comme le jeu : à la souris, dans la liste des conversations" : "Pas de rangement par erreur à la souris ; les autres façons de déplacer restent"));
     corps.appendChild(lg);
     corps.appendChild(editeurNarration());
-    corps.appendChild(editeurModeles());
+    if (TICKET.modeles) corps.appendChild(editeurModeles());
     corps.appendChild(sectionNotifs());
-    corps.appendChild(sectionCombats());
-    corps.appendChild(sectionFouilles());
+    if (TICKET.combat) corps.appendChild(sectionCombats());
+    if (TICKET.fouille) corps.appendChild(sectionFouilles());
     if (maquetteChoisie) {
       var lm = ligne("Mouvement", segment("mouvement", [["aucun", "Aucun"], ["discret", "Discret"], ["expressif", "Expressif"]]));
       lm.firstChild.appendChild(el("small", null, "Coupé en combat. Expressif : rebonds en plus"));
@@ -15450,7 +15513,9 @@
     ["carte", majPions], ["combat", majJournal], ["combat", majBilan], ["munitions", majMunitions], ["messagerie", majMessagerie], ["notifications", majNotifs],
     ["date", majDatePTI], ["terminal", brancherTerminal], ["fouille", majFouille], ["neuvopack", majNeuvopacks], ["compteur", brancherCompteur], ["modèles du chat", brancherModelesChat],
     ["défilement", suivreDefilement], ["historique", brancherHistorique], ["scripts", detecterScripts], ["combat", verifierCombat], ["menu", placerMenu], ["observateur", brancherObservateur],
-    ["état du personnage", verifierEtatPerso]
+    ["état du personnage", verifierEtatPerso],
+    ["heure", majHeure],
+    ["gains", majHud]
   ].forEach(function (x) { etape(x[0], x[1]); });
   setTimeout(function () { etape("chat", caleChatPrevu); }, 1500);
   setTimeout(function () { etape("maquette", majRefonte); }, 8500);
